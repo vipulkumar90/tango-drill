@@ -361,6 +361,9 @@ textarea {
   background: color-mix(in srgb, var(--accent) 45%, transparent);
 }
 .qtitle {
+  background: var(--surface); /* keeps the ruled lines from running through the prompt */
+  justify-self: start;
+  padding: 0 var(--s1);
   font-size: var(--t-sm);
   font-weight: 400;
   color: var(--muted);
@@ -785,5 +788,16 @@ mark {
     animation-duration: 0.01ms !important;
     animation-delay: 0ms !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+/* Japanese: break at phrase boundaries, never inside a word where the browser can tell */
+:lang(ja) {
+  line-break: strict;
+  overflow-wrap: anywhere;
+}
+@supports (word-break: auto-phrase) {
+  :lang(ja) {
+    word-break: auto-phrase;
   }
 }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import type { Progress, Word } from '../lib/types'
 import {
   allTags,
@@ -8,9 +8,11 @@ import {
   INBOX,
   inScope,
   mastery,
+  moveTooDeep,
   movePath,
   normPath,
   setTags,
+  topScope,
   within,
   type Node,
 } from '../lib/tree'
@@ -46,19 +48,35 @@ function EditPanel({
   )
   const [sure, setSure] = useState(false)
   const [done, setDone] = useState(false)
+  const [deep, setDeep] = useState(false)
   const ok = () => setDone(true)
+  // the delete confirmation expires so a stray later tap cannot wipe words
+  useEffect(() => {
+    if (!sure) return
+    const id = setTimeout(() => setSure(false), 3000)
+    return () => clearTimeout(id)
+  }, [sure])
   return (
     <div className="lib-edit-body">
       <label className="field">
         <span>{t('lib.moveLabel')}</span>
-        <input className="lib-input" value={to} onChange={(e) => setTo(e.target.value)} />
+        <input
+          className="lib-input"
+          value={to}
+          onChange={(e) => {
+            setTo(e.target.value)
+            setDeep(false)
+          }}
+        />
       </label>
       <p className="muted small">{t('lib.moveHint')}</p>
       <button
         className="btn"
         disabled={!normPath(to) || normPath(to) === n.path}
         onClick={() => {
-          onChange(movePath(deck, n.path, normPath(to), stamp()))
+          const dest = normPath(to)
+          if (moveTooDeep(deck, n.path, dest)) return setDeep(true)
+          onChange(movePath(deck, n.path, dest, stamp()))
           ok()
         }}
       >
@@ -79,12 +97,13 @@ function EditPanel({
       </button>
       <button
         className={sure ? 'btn danger' : 'btn'}
+        onBlur={() => setSure(false)}
         onClick={() => (sure ? onChange(deleteNode(deck, n.path)) : setSure(true))}
       >
         {sure ? t('lib.confirmDelete', { n: n.total }) : t('lib.delete', { n: n.total })}
       </button>
       <p role="status" className="muted small">
-        {done ? t('lib.done') : ''}
+        {deep ? t('lib.tooDeep') : done ? t('lib.done') : ''}
       </p>
     </div>
   )
@@ -143,6 +162,7 @@ export function Library({ deck, progress, scope, onScope, onChange, onStart }: P
   const t = useT()
   const tree = useMemo(() => buildTree(deck), [deck])
   const tags = useMemo(() => allTags(deck), [deck])
+  const ticked = useMemo(() => topScope(scope).length, [scope])
   const count = useMemo(() => deck.filter((w) => inScope(w, scope)).length, [deck, scope])
   const toggle = (k: string) =>
     onScope(scope.includes(k) ? scope.filter((x) => x !== k) : [...scope, k])
@@ -187,7 +207,7 @@ export function Library({ deck, progress, scope, onScope, onChange, onStart }: P
       </ul>
       <p role="status" className="verdict">
         {scope.length
-          ? t('lib.scopeSome', { n: count, c: scope.length })
+          ? t('lib.scopeSome', { n: count, c: ticked })
           : t('lib.scopeAll', { n: deck.length })}
       </p>
       <div className="row">

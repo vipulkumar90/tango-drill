@@ -67,6 +67,20 @@ export const sameSnapshot = (a: Snapshot, b: Snapshot) =>
   Object.keys(a.progress).length === Object.keys(b.progress).length &&
   JSON.stringify(a) === JSON.stringify(b)
 
+/** Request counter: `start()` returns an `isCurrent()` check that turns false after any later start() or cancel(). */
+export function latestOnly() {
+  let n = 0
+  return {
+    start: () => {
+      const id = ++n
+      return () => id === n
+    },
+    cancel: () => {
+      n++
+    },
+  }
+}
+
 const url = (hash: string) => `/api/sync/${hash}`
 
 /** null = nothing stored yet (404). Throws on network or server error. */

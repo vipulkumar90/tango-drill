@@ -80,7 +80,6 @@ export function parseDeck(text: string): ParseResult {
 
   const joined = rows.map((r) => r.line).join('\n')
   const delim = joined.includes('\t') ? '\t' : joined.includes('|') ? '|' : ','
-  // shortcut: one delimiter for the whole input; mixed-delimiter pastes are not supported.
 
   let named: Partial<Record<Col, number>> | null = null
   if (rows.length && HEADER_RE.test(rows[0]!.line)) {
@@ -93,7 +92,20 @@ export function parseDeck(text: string): ParseResult {
   const seen = new Set<string>()
   for (const { n, raw, line } of rows) {
     const err = (reason: string) => errors.push({ line: n, raw, reason })
-    const f = splitFields(line, delim)
+    let d = delim
+    let f = splitFields(line, d)
+    if (f.length < 3) {
+      // a line using another delimiter than the first one: try the others before giving up
+      for (const alt of ['\t', '|', ',']) {
+        if (alt === delim || !line.includes(alt)) continue
+        const g = splitFields(line, alt)
+        if (g.length >= 3) {
+          f = g
+          d = alt
+          break
+        }
+      }
+    }
     if (f.length < 3) {
       err('fewer than 3 columns')
       continue
@@ -132,7 +144,7 @@ export function parseDeck(text: string): ParseResult {
         ? at('sentence', -1)
         : f
             .slice(3)
-            .join(delim === '\t' ? ' ' : delim)
+            .join(d === '\t' ? ' ' : d)
             .trim(),
       ...(path && { path }),
       ...(tags.length > 0 && { tags }),

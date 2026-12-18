@@ -92,7 +92,7 @@ describe('lookalike table', () => {
   })
 })
 
-import { englishDistractors as enD } from './english'
+import { cleanGloss, englishDistractors as enD, glossOverlap } from './english'
 import { describe as d2, expect as e2, it as i2 } from 'vitest'
 d2('englishDistractors overlap', () => {
   i2('never offers a part of a multi-word gloss as a wrong option', () => {
@@ -104,5 +104,31 @@ d2('englishDistractors overlap', () => {
     )
     e2(out).not.toContain('circumstances')
     e2(out).toHaveLength(3)
+  })
+})
+
+d2('gloss overlap guard', () => {
+  i2('flags shared stems and curated synonyms, not unrelated glosses', () => {
+    e2(glossOverlap('atmosphere', 'mood')).toBe(true)
+    e2(glossOverlap('atmosphere', 'climate')).toBe(true)
+    e2(glossOverlap('atmosphere; a certain air', 'setting')).toBe(true)
+    e2(glossOverlap('to convey, to tell', 'to be conveyed')).toBe(true)
+    e2(glossOverlap('to jump in', 'jumping in')).toBe(true)
+    e2(glossOverlap('to jump in', 'to dive into')).toBe(true)
+    e2(glossOverlap('plans', 'schedule')).toBe(true)
+    e2(glossOverlap('atmosphere', 'a river')).toBe(false)
+    e2(glossOverlap('decision', 'division')).toBe(false)
+  })
+  i2('englishDistractors skips synonyms and prefers the answer form', () => {
+    const pool = ['mood', 'climate', 'setting', 'to run', 'a cat', 'Germany', 'a dog', 'a bird']
+    for (let s = 1; s < 10; s++) {
+      const r = enD('atmosphere', pool, 3, seeded(s))
+      e2(r.filter((x) => ['mood', 'climate', 'setting'].includes(x))).toEqual([])
+      e2(r).not.toContain('Germany')
+    }
+  })
+  i2('cleanGloss drops repeated parts', () => {
+    e2(cleanGloss('chimera; chimera')).toBe('chimera')
+    e2(cleanGloss('a; b; A')).toBe('a; b')
   })
 })

@@ -1,10 +1,21 @@
 import { englishDistractors, kanjiDistractors, readingDistractors } from './distractors'
 import { LOOKALIKE } from './distractors/lookalike'
 import { lev, shuffle } from './distractors/util'
-import { lookalikeWords, neighbourMeanings } from './similar'
+import { lookalikeWords, neighbourMeanings, type Hit } from './similar'
 import type { Face, Question, QuestionKind, Rng, Word } from './types'
 
-const sig = (f: Face) => `${f.kanji ?? ''}|${f.reading ?? ''}|${f.meaning ?? ''}`
+// what the learner sees as the option's identity: two options with the same kanji (B, C) look like one word
+const sigOf = (kind: QuestionKind) => (f: Face) =>
+  kind === 'A' ? (f.meaning ?? '') : kind === 'D' ? (f.reading ?? '') : (f.kanji ?? '')
+// real common words with their own readings: the last resort for tiny decks
+const FILLER_WORDS: Hit[] = [
+  { kanji: '学校', reading: 'がっこう' },
+  { kanji: '会社', reading: 'かいしゃ' },
+  { kanji: '電車', reading: 'でんしゃ' },
+  { kanji: '天気', reading: 'てんき' },
+  { kanji: '先生', reading: 'せんせい' },
+  { kanji: '友達', reading: 'ともだち' },
+]
 
 export function buildQuestion(
   w: Word,
@@ -67,43 +78,29 @@ export function buildQuestion(
     // round-robin so the wrong pairs differ from the answer in kanji only, meaning only, or both
     for (let i = 0; i < N; i++) {
       if (ks[i]) ds.push({ kanji: ks[i], meaning: w.meaning })
-      if (ms[i]) ds.push({ kanji: w.kanji, meaning: ms[i] })
       if (ks[i + 1] && ms[i + 1]) ds.push({ kanji: ks[i + 1], meaning: ms[i + 1] })
     }
   } else if (kind === 'C') {
     prompt = { meaning: w.meaning }
     correct = { kanji: w.kanji, ...(furigana && { reading: w.reading }) }
     const real2 = alike(others)
-    if (real2.length >= 3) {
-      ds = real2.map((x) =>
-        furigana ? { kanji: x.kanji, reading: x.reading } : { kanji: x.kanji },
-      )
-    } else if (furigana) {
-      // real words first: other deck words, nearest by kanji look-alike or reading closeness
+    if (real2.length >= 3 || furigana) {
+      // every option is a real word with its own reading; deck words closest by look/reading fill a thin list
       const kc = [...w.kanji]
       const near = (o: Word) => {
         const shared = [...o.kanji].filter(
           (c) => kc.includes(c) || kc.some((k) => LOOKALIKE.get(k)?.includes(c)),
         ).length
         const rsim = 1 - lev(o.reading, w.reading) / Math.max(o.reading.length, w.reading.length, 1)
-        return shared * 2 + (rsim > 0.4 ? rsim : 0)
+        return shared * 2 + (rsim > 0.4 ? rsim : 0) + rng() * 0.1
       }
-      const real = others
+      const deckHits: Hit[] = others
         .filter((o) => o.kanji !== w.kanji)
-        .map((o) => [o, near(o) + rng() * 0.1] as const)
-        .filter(([, sc]) => sc > 0.1)
-        .sort((a, b) => b[1] - a[1])
+        .map((o) => [o, near(o)] as const)
+        .sort((x, y) => y[1] - x[1])
         .map(([o]) => ({ kanji: o.kanji, reading: o.reading }))
-      // then look-alike kanji with the correct reading (tests the kanji only)
-      const alikeKj = kj([])
-        .filter((k) => [...k].some((c) => kc.includes(c)))
-        .map((kanji) => ({ kanji, reading: w.reading }))
-      const rs = rd(others)
-      const combo = kj(others).map((kanji, i) => ({
-        kanji,
-        ...(rs.length > 0 && { reading: rs[i % rs.length] }),
-      }))
-      ds = [...real, ...alikeKj, ...combo]
+      const hits = [...real2, ...deckHits, ...shuffle(FILLER_WORDS, rng)]
+      ds = hits.map((x) => (furigana ? { kanji: x.kanji, reading: x.reading } : { kanji: x.kanji }))
     } else {
       ds = kj(others).map((kanji) => ({ kanji }))
     }
@@ -113,6 +110,7 @@ export function buildQuestion(
     ds = rd(others, true).map((reading) => ({ reading }))
   }
 
+  const sig = sigOf(kind)
   const seen = new Set([sig(correct)])
   const picked: Face[] = []
   for (const d of ds) {

@@ -22,6 +22,11 @@ const onlyKeys = (o: Record<string, unknown>, keys: string[]) =>
 const WORD_KEYS = ['id', 'kanji', 'reading', 'meaning', 'sentence', 'path', 'tags', 'mtime']
 const STATE_KEYS = ['id', 'furigana', 'streak', 'box', 'dueAt', 'seen', 'correct', 'miss', 'lastAt']
 
+const isTime = (v: unknown): v is string => str(v) && Number.isFinite(Date.parse(v))
+/** Same rules the CSV paste enforces: a kanji field with no markup or control chars, a kana reading, a meaning. */
+const cleanKanji = (s: string) =>
+  s.trim() !== '' && !/[<>]/.test(s) && [...s].every((c) => c.charCodeAt(0) > 31)
+
 function validWord(w: unknown): w is Word {
   return (
     isObj(w) &&
@@ -29,11 +34,14 @@ function validWord(w: unknown): w is Word {
     str(w.id) &&
     w.id !== '__proto__' &&
     str(w.kanji) &&
+    cleanKanji(w.kanji) &&
     str(w.reading) &&
+    /[\u3041-\u3096\u30a1-\u30f6]/.test(w.reading) &&
     str(w.meaning) &&
+    w.meaning.trim() !== '' &&
     str(w.sentence) &&
     (w.path === undefined || str(w.path)) &&
-    (w.mtime === undefined || str(w.mtime)) &&
+    (w.mtime === undefined || isTime(w.mtime)) &&
     (w.tags === undefined ||
       (Array.isArray(w.tags) && w.tags.length <= MAX_TAGS && w.tags.every(str)))
   )
@@ -74,7 +82,7 @@ export function parseSnapshot(v: unknown): Snapshot | null {
   if (v.gone !== undefined) {
     if (!isObj(v.gone) || Object.keys(v.gone).length > MAX_WORDS) return null
     for (const [id, t] of Object.entries(v.gone)) {
-      if (id === '__proto__' || !str(id) || !str(t)) return null
+      if (id === '__proto__' || !str(id) || !isTime(t)) return null
       gone[id] = t
     }
   }

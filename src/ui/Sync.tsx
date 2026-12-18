@@ -1,7 +1,14 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { Snapshot } from '../lib/backup'
 import { parseBackupText, MAX_BYTES } from '../lib/backup'
-import { generateCode, hashCode, mergeSnapshot, normalizeCode, slotExists } from '../lib/sync'
+import {
+  generateCode,
+  hashCode,
+  latestOnly,
+  mergeSnapshot,
+  normalizeCode,
+  slotExists,
+} from '../lib/sync'
 import { useT } from './i18n'
 import type { SyncApi } from './useSync'
 import './sync.css'
@@ -18,7 +25,15 @@ export function Sync({ sync, snap, onMerge }: Props) {
   const [note, setNote] = useState('')
   const [confirm, setConfirm] = useState<string | null>(null)
   const [checking, setChecking] = useState(false)
+  const [err, setErr] = useState('')
+  const joinBtn = useRef<HTMLButtonElement>(null)
+  const errRef = useRef<HTMLParagraphElement>(null)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const latest = useRef(latestOnly())
   const { code, state, lastAt } = sync
+  useEffect(() => {
+    if (err) errRef.current?.focus()
+  }, [err])
 
   const copy = async () => {
     try {
@@ -30,17 +45,21 @@ export function Sync({ sync, snap, onMerge }: Props) {
   }
   const join = async () => {
     const n = normalizeCode(entry)
-    if (!n) return setNote(t('sync.badCode'))
+    setNote('')
+    setConfirm(null)
+    if (!n) return setErr(t('sync.badCode'))
+    setErr('')
+    const current = latest.current.start()
     setChecking(true)
     try {
-      if (await slotExists(await hashCode(n)))
-        return setNote(sync.enable(entry) ? '' : t('sync.badCode'))
-      setNote('')
+      const exists = await slotExists(await hashCode(n))
+      if (!current()) return // the code was edited or a newer check started
+      if (exists) return sync.enable(entry) ? undefined : setErr(t('sync.badCode'))
       setConfirm(entry)
     } catch {
-      setNote(t('sync.checkFailed'))
+      if (current()) setErr(t('sync.checkFailed'))
     } finally {
-      setChecking(false)
+      if (current()) setChecking(false)
     }
   }
   const download = () => {
@@ -108,7 +127,10 @@ export function Sync({ sync, snap, onMerge }: Props) {
               value={entry}
               onChange={(e) => {
                 setEntry(e.target.value)
+                latest.current.cancel()
+                setChecking(false)
                 setConfirm(null)
+                setErr('')
               }}
               autoCapitalize="characters"
               autoComplete="off"
@@ -117,21 +139,38 @@ export function Sync({ sync, snap, onMerge }: Props) {
             />
           </label>
           <div className="row">
-            <button className="btn" onClick={() => void join()} disabled={!entry.trim() || checking}>
+            <button
+              ref={joinBtn}
+              className="btn"
+              onClick={() => void join()}
+              disabled={!entry.trim() || checking}
+            >
               {t('sync.join')}
             </button>
           </div>
+          {err && (
+            <p role="alert" tabIndex={-1} ref={errRef} className="sync-warn">
+              {err}
+            </p>
+          )}
           {confirm && (
             <div className="row" role="alert">
-              <p className="sync-warn">{t('sync.notFound')}</p>
-              <button className="btn" autoFocus onClick={() => setConfirm(null)}>
+              <p className="sync-warn">{t('sync.notFound', { code: confirm })}</p>
+              <button
+                className="btn"
+                autoFocus
+                onClick={() => {
+                  setConfirm(null)
+                  joinBtn.current?.focus()
+                }}
+              >
                 {t('sync.cancel')}
               </button>
               <button
                 className="btn"
                 onClick={() => {
                   setConfirm(null)
-                  setNote(sync.enable(confirm) ? '' : t('sync.badCode'))
+                  if (!sync.enable(confirm)) setErr(t('sync.badCode'))
                 }}
               >
                 {t('sync.createSlot')}
@@ -145,18 +184,19 @@ export function Sync({ sync, snap, onMerge }: Props) {
         <button className="btn" onClick={download}>
           {t('sync.download')}
         </button>
-        <label className="btn sync-file">
+        <button className="btn" onClick={() => fileRef.current?.click()}>
           {t('sync.restore')}
-          <input
-            type="file"
-            accept="application/json,.json"
-            hidden
-            onChange={(e) => {
-              void restore(e.target.files?.[0])
-              e.target.value = ''
-            }}
-          />
-        </label>
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="application/json,.json"
+          hidden
+          onChange={(e) => {
+            void restore(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
       </div>
       <p className="muted small" role="status">
         {note}

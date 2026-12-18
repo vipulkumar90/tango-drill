@@ -62,3 +62,15 @@ describe('parseDeck', () => {
     expect(parseDeck(toCsv(w)).words).toEqual(w)
   })
 })
+
+describe('parseDeck mixed delimiters', () => {
+  it('accepts a later line that uses a different delimiter than the first', () => {
+    const r = parseDeck('猫\tねこ\tcat\t\n犬|いぬ|dog|\n鳥,とり,bird')
+    expect(r.errors).toEqual([])
+    expect(r.words.map((x) => x.kanji)).toEqual(['猫', '犬', '鳥'])
+  })
+  it('still rejects a line that has no usable delimiter, with a stable reason code', () => {
+    const r = parseDeck('猫\tねこ\tcat\nbroken line')
+    expect(r.errors[0]!.reason).toBe('fewer than 3 columns')
+  })
+})

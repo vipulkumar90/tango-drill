@@ -87,17 +87,46 @@ describe('buildQuestion', () => {
       buildQuestion(deck[3]!, deck, 'B', true, seeded(9)),
     )
   })
-  it('kind A for 雰囲気 offers a confusable gloss and never the answer', () => {
-    const conf = ['ambience', 'mood', 'climate', 'aura', 'setting']
+  it('kind A for 雰囲気 never offers atmosphere or a synonym (mood, climate, setting, ambience)', () => {
+    const syn = ['atmosphere', 'ambience', 'mood', 'climate', 'aura', 'setting']
     for (const size of [1, 2, 4, 30]) {
       const d = deck.slice(0, size)
       for (let s = 1; s <= 5; s++) {
         const q = buildQuestion(d[0]!, d, 'A', true, seeded(s))
         const m = q.options.filter((o) => !o.correct).map((o) => o.meaning!.toLowerCase())
-        expect(m).not.toContain('atmosphere')
-        expect(m.some((x) => conf.includes(x))).toBe(true)
+        expect(m.filter((x) => syn.includes(x))).toEqual([])
       }
     }
+  })
+  it('never shows the same kanji (B, C) or reading (D) twice, even with a same-kanji word in the deck', () => {
+    const twin: Word = { id: 't', kanji: '予定', reading: 'よてい', meaning: 'plan', sentence: '' }
+    const twin2: Word = { ...twin, id: 't2', meaning: 'the present, now' }
+    const d = [twin, twin2, ...deck.slice(0, 6)]
+    for (const k of ['B', 'C', 'D'] as const)
+      for (let s = 1; s <= 20; s++)
+        for (const f of [true, false]) {
+          const q = buildQuestion(twin, d, k, f, seeded(s))
+          const shown = q.options.map((o) => (k === 'D' ? o.reading : o.kanji))
+          expect(new Set(shown).size).toBe(4)
+        }
+  })
+  it('kind C on a small deck: every option is a real word with its own reading', () => {
+    const real = new Set([
+      ...deck.map((x) => `${x.kanji}|${x.reading}`),
+      '学校|がっこう',
+      '会社|かいしゃ',
+      '電車|でんしゃ',
+      '天気|てんき',
+      '先生|せんせい',
+      '友達|ともだち',
+    ])
+    const d = deck.slice(0, 3)
+    for (const w of d)
+      for (let s = 1; s <= 10; s++) {
+        const q = buildQuestion(w, d, 'C', true, seeded(s))
+        expect(q.options.every((o) => real.has(`${o.kanji}|${o.reading}`))).toBe(true)
+        expect(q.options.every((o) => !/(.{2,})\1/.test(o.kanji!))).toBe(true)
+      }
   })
   it('kind A keeps "to " verb form and capitalisation', () => {
     const v: Word = {

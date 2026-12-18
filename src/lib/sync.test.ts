@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import type { WordState } from './types'
 import { parseBackupText, parseSnapshot } from './backup'
 import {
+  latestOnly,
   formatCode,
   generateCode,
   hashCode,
@@ -24,7 +25,7 @@ const st = (id: string, lastAt: string, seen: number): WordState => ({
   miss: 0,
   lastAt,
 })
-const w = (id: string) => ({ id, kanji: id, reading: id, meaning: id, sentence: '' })
+const w = (id: string) => ({ id, kanji: id, reading: 'あ', meaning: id, sentence: '' })
 
 describe('sync lib', () => {
   it('code roundtrip and hash', async () => {
@@ -125,5 +126,17 @@ describe('slotExists', () => {
   })
   it('throws on server error so the UI does not offer to create', async () => {
     await expect(slotExists('h', res(500))).rejects.toThrow()
+  })
+})
+
+describe('latestOnly', () => {
+  it('a newer start or a cancel makes older checks stale', () => {
+    const l = latestOnly()
+    const a = l.start()
+    const b = l.start()
+    expect(a()).toBe(false)
+    expect(b()).toBe(true)
+    l.cancel()
+    expect(b()).toBe(false)
   })
 })

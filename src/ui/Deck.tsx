@@ -4,13 +4,21 @@ import { parseDeck } from '../lib/parse'
 import { allTags, cleanTags, joinPath, SEP } from '../lib/tree'
 import { exportCsv, saveDeck } from '../lib/storage'
 import { SAMPLE_TSV } from '../data/sample'
-import { CHATGPT_PROMPT, useT } from './i18n'
+import { CHATGPT_PROMPT, useT, type Key } from './i18n'
 import './library.css'
 
 interface Props {
   deck: Word[]
   setDeck: (w: Word[]) => void
   onDone: () => void
+}
+
+const REASONS: Record<string, Key | undefined> = {
+  'fewer than 3 columns': 'reason.fewerCols',
+  'empty kanji': 'reason.emptyKanji',
+  'empty meaning': 'reason.emptyMeaning',
+  'reading has no kana': 'reason.noKana',
+  'reading has no hiragana': 'reason.noHiragana',
 }
 
 export function Deck({ deck, setDeck, onDone }: Props) {
@@ -172,7 +180,9 @@ export function Deck({ deck, setDeck, onDone }: Props) {
                   <li key={i}>
                     <span className="ln">{t('deck.line', { n: e.line })}</span>
                     <code className="jp">{e.raw}</code>
-                    <span className="why">{e.reason}</span>
+                    <span className="why">
+                      {REASONS[e.reason] ? t(REASONS[e.reason]!) : e.reason}
+                    </span>
                   </li>
                 ))}
               </ul>

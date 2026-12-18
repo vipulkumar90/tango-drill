@@ -1,4 +1,5 @@
 import { LOOKALIKE } from './distractors/lookalike'
+import { cleanGloss, glossOverlap } from './distractors/english'
 import { lev } from './distractors/util'
 import { loadNeighbours, TAG, type Neighbours } from './neighbours'
 import type { Rng } from './types'
@@ -66,7 +67,7 @@ export async function loadDict(): Promise<void> {
     s: Record<string, string>
   }
   setDict({
-    words: raw.w.map(([kanji, reading, gloss]) => ({ kanji, reading, gloss })),
+    words: raw.w.map(([kanji, reading, gloss]) => ({ kanji, reading, gloss: cleanGloss(gloss) })),
     sim: raw.s,
   })
   // optional: without the table we fall back to runtime scoring
@@ -78,13 +79,15 @@ export function similarKanji(c: string): string[] {
   return [...new Set([...(LOOKALIKE.get(c) ?? []), ...(dict?.sim[c] ?? '')])]
 }
 
-const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'not', 'its', 'one'])
-// words of 3+ letters plus the whole gloss, so short glosses ("and", "so", "be") still collide
-const tokens = (s: string) => {
-  const l = s.toLowerCase().trim()
-  return new Set([...(l.match(/[a-z]{3,}/g) ?? []).filter((t) => !STOP.has(t)), l])
+/** Same word family (飛び込む/飛び込み, 伝える/伝わる): shared first kanji and both longer than one character. */
+const derivative = (a: string, b: string) => {
+  const x = [...a]
+  const y = [...b]
+  return x.length > 1 && y.length > 1 && isKanji(x[0]!) && x[0] === y[0]
 }
-const overlaps = (a: Set<string>, b: Set<string>) => [...a].some((t) => b.has(t))
+// 薔薇薔薇 for 薔薇: a repeat of the answer reads as nonsense, and a bare kanji next to a longer word is noise
+const noisy = (a: string, k: string) =>
+  k === a + a || ([...a].length >= 2 && [...k].length === 1 && isKanji(k))
 
 function score(a: Target, c: DictWord, script: Script): number {
   if (script !== 'kanji') {
@@ -152,12 +155,13 @@ function dictIndex(a: Target): number {
 export function neighbourMeanings(a: Target): string[] {
   const i = nb && dict ? dictIndex(a) : -1
   if (i < 0 || !nb || !dict) return []
-  const mine = tokens(a.meaning)
   return nb
     .row(i)
     .filter(([, bits]) => !(bits & TAG.syn))
-    .map(([j]) => dict!.words[j]?.gloss ?? '')
-    .filter((g) => g && g !== a.meaning && !overlaps(mine, tokens(g)))
+    .map(([j]) => dict!.words[j])
+    .filter((w) => w && !derivative(a.kanji, w.kanji))
+    .map((w) => w!.gloss)
+    .filter((g) => g && g !== a.meaning && !glossOverlap(a.meaning, g))
 }
 
 const TAG_ORDER = [TAG.looks, TAG.reads, TAG.means, TAG.homophone]
@@ -180,7 +184,7 @@ function fromNeighbours(
   const groups: [number, Hit][][] = TAG_ORDER.map(() => [])
   nb.row(i).forEach(([j, bits], rank) => {
     const w = dict!.words[j]
-    if (!w || w.kanji === a.kanji || scriptOf(w.kanji) !== script) return
+    if (!w || w.kanji === a.kanji || scriptOf(w.kanji) !== script || noisy(a.kanji, w.kanji)) return
     if (bits & TAG.syn && !allowSyn) return
     if (skipReading && w.reading === a.reading) return
     const key = w.kanji + '|' + w.reading
@@ -210,6 +214,7 @@ function runtimeWords(
   const add = (w: DictWord, fromDeck: boolean) => {
     if (
       w.kanji !== a.kanji &&
+      !noisy(a.kanji, w.kanji) &&
       scriptOf(w.kanji) === script &&
       !(skipReading && w.reading === a.reading)
     )
@@ -228,9 +233,8 @@ function runtimeWords(
   }
   for (const d of deck) add({ kanji: d.kanji, reading: d.reading, gloss: d.meaning }, true)
 
-  const mine = tokens(a.meaning)
   return [...pool.values()]
-    .filter(({ w }) => !overlaps(mine, tokens(w.gloss)))
+    .filter(({ w }) => !glossOverlap(a.meaning, w.gloss))
     .map(
       ({ w, deck: fromDeck }) =>
         [w, score(a, w, script) + (fromDeck ? 0.7 : 0) + rng() * 0.6] as const,

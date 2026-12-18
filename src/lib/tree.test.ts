@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { parseDeck } from './parse'
-import { allTags, buildTree, deleteNode, inScope, INBOX, mastery, movePath, setTags } from './tree'
+import {
+  allTags,
+  buildTree,
+  deleteNode,
+  inScope,
+  INBOX,
+  mastery,
+  movePath,
+  moveTooDeep,
+  setTags,
+  topScope,
+} from './tree'
 import type { Word } from './types'
 
 const w = (id: string, path?: string, tags?: string[]): Word => ({
@@ -77,5 +88,21 @@ describe('parse with tree columns', () => {
     const r = parseDeck('猫,ねこ,cat,かわいい,です')
     expect(r.words[0]!.sentence).toBe('かわいい,です')
     expect(r.words[0]!.path).toBeUndefined()
+  })
+})
+
+describe('move depth and ticked count', () => {
+  const w = (path: string) =>
+    ({ id: path, kanji: 'x', reading: 'あ', meaning: 'm', sentence: '', path }) as Word
+  it('rejects a destination deeper than Level/Book/Chapter, counting what is inside', () => {
+    expect(moveTooDeep([w('A/B')], 'A/B', 'X/Y/Z')).toBe(false)
+    expect(moveTooDeep([w('A/B')], 'A/B', 'X/Y/Z/W')).toBe(true)
+    expect(moveTooDeep([w('A/B/C')], 'A', 'X/Y')).toBe(true) // A/B/C would become X/Y/B/C
+    expect(moveTooDeep([w('A/B/C')], 'A', 'X')).toBe(false)
+    expect(moveTooDeep([w('A/B/C')], 'A', INBOX)).toBe(false)
+  })
+  it('topScope drops entries already covered by a ticked parent', () => {
+    expect(topScope(['N4', 'N4/Ch5', 'N4/Ch5/L1', '#tag'])).toEqual(['N4', '#tag'])
+    expect(topScope(['N4', 'N40'])).toEqual(['N4', 'N40'])
   })
 })

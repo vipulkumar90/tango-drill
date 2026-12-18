@@ -64,6 +64,24 @@ export function buildTree(deck: Word[]): Node[] {
 }
 
 /** Move node `from` (and everything under it) to `to`. Merging into an existing node is fine. */
+/** Level > Book > Chapter. */
+export const MAX_DEPTH = 3
+export const pathDepth = (p: string) => (p ? p.split(SEP).length : 0)
+/** True when moving `from` to `to` would leave any word deeper than MAX_DEPTH. */
+export function moveTooDeep(deck: Word[], from: string, to: string): boolean {
+  if (to === INBOX) return false
+  return deck.some(
+    (w) =>
+      within(pathOf(w), from) &&
+      pathDepth(to) + pathDepth(pathOf(w).slice(from.length).replace(/^\//, '')) > MAX_DEPTH,
+  )
+}
+/** Ticked entries that are not already covered by a ticked parent (no double counting). */
+export const topScope = (scope: string[]) =>
+  scope.filter(
+    (s) => s.startsWith('#') || !scope.some((o) => o !== s && !o.startsWith('#') && within(s, o)),
+  )
+
 export function movePath(deck: Word[], from: string, to: string, now: string): Word[] {
   const dest = to === INBOX ? undefined : to
   return deck.map((w) =>

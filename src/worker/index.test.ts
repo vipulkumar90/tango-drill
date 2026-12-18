@@ -3,7 +3,7 @@ import worker, { type Env } from './index'
 
 const H = 'a'.repeat(64)
 const snap = {
-  deck: [{ id: 'a|b', kanji: 'a', reading: 'b', meaning: 'c', sentence: '' }],
+  deck: [{ id: 'a|b', kanji: 'a', reading: 'あ', meaning: 'c', sentence: '' }],
   progress: {},
 }
 function kv() {

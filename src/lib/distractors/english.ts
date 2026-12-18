@@ -65,22 +65,72 @@ function confusablesOf(answer: string, rng: Rng): string[] {
   ).map((w) => (cap ? w[0]!.toUpperCase() + w.slice(1) : w))
 }
 
-const STOP = new Set(['the', 'and', 'for', 'with'])
-const toks = (s: string) =>
-  new Set(
-    norm(s)
-      .split(/[^a-z]+/)
-      .filter((w) => w.length >= 3 && !STOP.has(w)),
-  )
+const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'not', 'its', 'one'])
+// curated clusters: any two words in a cluster count as the same word
+const SYN_GROUPS = [
+  'mood atmosphere ambience ambiance climate setting aura',
+  'convey transmit communicate tell inform report',
+  'jump leap dive plunge',
+  'plan schedule arrangement program',
+  'fear dread terror fright',
+  'happy glad pleased cheerful joyful',
+  'big large huge great',
+  'small little tiny',
+  'quick fast rapid speedy',
+  'buy purchase',
+  'begin start commence',
+  'finish end complete conclude',
+  'house home residence dwelling',
+  'job work occupation profession employment',
+  'idea thought notion concept',
+  'strange odd weird peculiar unusual',
+  'difficult hard tough',
+  'ill sick unwell',
+  'look see watch view',
+]
+const CLUSTER = new Map<string, number>()
+SYN_GROUPS.forEach((g, i) => g.split(' ').forEach((w) => CLUSTER.set(w, i)))
+// shortcut: crude suffix stripping (-ing/-ed/-es/-s), no real stemmer; upgrade if odd forms slip through
+const stem = (w: string) =>
+  w.replace(/(?:ing|ed|es|s)$/, (m) => (w.length - m.length >= 3 ? '' : m))
+const toks = (s: string) => {
+  const t = new Set<string>()
+  const n = core(s).replace(/^to /, '')
+  for (const w of n.split(/[^a-z]+/))
+    if (w.length >= 3 && !STOP.has(w)) {
+      const st = stem(w)
+      t.add(CLUSTER.has(w) ? `#${CLUSTER.get(w)}` : CLUSTER.has(st) ? `#${CLUSTER.get(st)}` : st)
+    }
+  t.add(n)
+  return t
+}
+/** True when two English glosses share a content word, a stem or a curated synonym, so each could answer the other. */
+export const glossOverlap = (a: string, b: string) => {
+  const ta = toks(a)
+  return [...toks(b)].some((w) => ta.has(w))
+}
+/** "chimera; chimera" -> "chimera". */
+export const cleanGloss = (g: string) => {
+  const seen = new Set<string>()
+  return g
+    .split(/;\s*/)
+    .filter((p) => {
+      const k = norm(p)
+      return k && !seen.has(k) && seen.add(k)
+    })
+    .join('; ')
+}
+// verb / capitalised (proper noun) / plain: options of the answer's own form look like real alternatives
+const form = (s: string) => (/^to /i.test(s.trim()) ? 'v' : /^[A-Z]/.test(s.trim()) ? 'c' : 'n')
 
 export function englishDistractors(answer: string, pool: string[], n: number, rng: Rng): string[] {
   const seen = new Set([norm(answer)])
   // a candidate sharing a content word with the answer ('circumstances' vs 'convenience, circumstances') could also be right
-  const ans = toks(answer)
-  const overlaps = (p: string) => [...toks(p)].some((w) => ans.has(w))
+  const overlaps = (p: string) => glossOverlap(answer, p)
   const res: string[] = []
-  const take = (list: string[]) => {
+  const take = (list: string[], sameForm = false) => {
     for (const p of list) {
+      if (sameForm && form(p) !== form(answer)) continue
       if (res.length >= n) return
       const k = norm(p)
       if (k && !seen.has(k) && !overlaps(p)) {
@@ -90,12 +140,12 @@ export function englishDistractors(answer: string, pool: string[], n: number, rn
     }
   }
   take(confusablesOf(answer, rng))
-  take(
-    pool
-      .map((p) => [p, closeness(answer, p) + rng() * 0.2] as const)
-      .sort((x, y) => y[1] - x[1])
-      .map((x) => x[0]),
-  )
+  const ranked = pool
+    .map((p) => [p, closeness(answer, p) + rng() * 0.2] as const)
+    .sort((x, y) => y[1] - x[1])
+    .map((x) => x[0])
+  take(ranked, true) // same form first (verb/noun), then anything
+  take(ranked)
   take(shuffle(FILLER, rng))
   return res
 }

@@ -11,7 +11,7 @@ export const en = {
   'deck.title': 'Build your deck',
   'deck.lead':
     'Paste a table with four columns: kanji, hiragana, English meaning, example sentence. Tabs, commas or pipes all work.',
-  'deck.current': 'Current deck: {n} words',
+  'deck.current': 'Current deck: {n} {n|word|words}',
   'deck.textLabel': 'Deck text',
   'deck.placeholder': '雰囲気\tふんいき\tatmosphere\tこの店は落ち着いた雰囲気だ。',
   'deck.upload': 'Upload .csv, .tsv or .txt',
@@ -21,14 +21,14 @@ export const en = {
   'deck.promptHelp':
     'Photograph a textbook page, send it to ChatGPT with this prompt, then paste its table above.',
   'deck.check': 'Check rows',
-  'deck.summary': '{ok} words ready, {bad} rows rejected',
+  'deck.summary': '{ok} {ok|word|words} ready, {bad} {bad|row|rows} rejected',
   'deck.rejected': 'Rejected rows',
   'deck.line': 'Line {n}',
   'deck.fix': 'Fix the text above, then check the rows again.',
   'deck.replace': 'Replace current deck',
   'deck.append': 'Add to current deck',
   'deck.save': 'Save deck',
-  'deck.saved': 'Saved. The deck now has {n} words.',
+  'deck.saved': 'Saved. The deck now has {n} {n|word|words}.',
   'deck.saveFailed': 'Could not save. Browser storage is full or blocked.',
   'deck.export': 'Export CSV',
   'deck.empty': 'No words yet. Load the sample deck or paste your list.',
@@ -81,11 +81,12 @@ export const en = {
   'sync.create': 'Create sync code',
   'sync.enter': 'Or enter the code from your other device',
   'sync.join': 'Connect',
-  'sync.notFound': 'No data found for this code. Create a new slot with it?',
+  'sync.notFound': 'No data found for code {code}. Create a new slot with it?',
   'sync.createSlot': 'Create',
   'sync.cancel': 'Cancel',
   'sync.checkFailed': 'Could not reach the server to check this code. Try again.',
-  'sync.badCode': 'That code is not valid. It has 28 letters and digits.',
+  'sync.badCode':
+    'That code is not valid. Use 28 characters: the letters A to Z and the digits 2 to 7.',
   'sync.on': 'Sync is on. Enter this code on your other devices.',
   'sync.warn':
     'Save this code somewhere safe. Anyone with it can read and change your data, and it cannot be recovered.',
@@ -100,7 +101,7 @@ export const en = {
   'sync.download': 'Download backup',
   'sync.restore': 'Restore from backup',
   'sync.badFile': 'That file is not a valid backup (or is over 1 MB).',
-  'sync.restored': 'Backup merged in. {n} words in the file.',
+  'sync.restored': 'Backup merged in. {n} {n|word|words} in the file.',
   'nav.library': 'Library',
   'lib.title': 'Library',
   'lib.lead': 'Tick the chapters (or tags) you want to drill. Nothing ticked drills every word.',
@@ -109,8 +110,8 @@ export const en = {
   'lib.words': 'Words: {n}',
   'lib.furiOff': '{p}% without furigana',
   'lib.tags': 'Tags',
-  'lib.scopeAll': 'Drilling the whole deck ({n} words).',
-  'lib.scopeSome': 'Drilling {n} words from {c} ticked items.',
+  'lib.scopeAll': 'Drilling the whole deck ({n} {n|word|words}).',
+  'lib.scopeSome': 'Drilling {n} {n|word|words} from {c} ticked {c|item|items}.',
   'lib.start': 'Drill these',
   'lib.clear': 'Clear ticks',
   'lib.edit': 'Edit',
@@ -129,7 +130,14 @@ export const en = {
   'deck.book': 'Book',
   'deck.chapter': 'Chapter',
   'deck.tags': 'Tags',
-  'drill.scope': 'Drilling {n} words.',
+  'reason.fewerCols': 'Fewer than 3 columns',
+  'reason.emptyKanji': 'Empty kanji',
+  'reason.emptyMeaning': 'Empty meaning',
+  'reason.noKana': 'Reading has no kana',
+  'reason.noHiragana': 'Reading has no hiragana',
+  'lib.tooDeep':
+    'Too deep. Use at most Level/Book/Chapter (3 parts), counting what is already inside.',
+  'drill.scope': 'Drilling {n} {n|word|words}.',
   'drill.change': 'Change',
   'credit.line':
     'Words and kanji data: JMdict, KANJIDIC, KRADFILE (EDRDG, CC BY-SA 4.0), kanjium (CC BY-SA 4.0). Similar kanji: KanjiVG (CC BY-SA 3.0).',
@@ -219,11 +227,12 @@ export const ja: Record<Key, string> = {
   'sync.create': '同期コードを作成',
   'sync.enter': 'または、別の端末のコードを入力',
   'sync.join': '接続',
-  'sync.notFound': 'このコードのデータが見つかりません。このコードで新しく作成しますか？',
+  'sync.notFound': 'コード {code} のデータが見つかりません。このコードで新しく作成しますか？',
   'sync.createSlot': '作成する',
   'sync.cancel': 'キャンセル',
-  'sync.checkFailed': 'サーバーに接続できず、コードを確認できませんでした。もう一度お試しください。',
-  'sync.badCode': 'このコードは正しくありません。英数字28文字です。',
+  'sync.checkFailed':
+    'サーバーに接続できず、コードを確認できませんでした。もう一度お試しください。',
+  'sync.badCode': 'このコードは正しくありません。英字A〜Zと数字2〜7の28文字です。',
   'sync.on': '同期はオンです。他の端末でこのコードを入力してください。',
   'sync.warn':
     'このコードは安全な場所に保存してください。コードを知っている人は誰でもデータを読み書きでき、再発行はできません。',
@@ -266,9 +275,16 @@ export const ja: Record<Key, string> = {
   'deck.book': '本',
   'deck.chapter': '章',
   'deck.tags': 'タグ',
+  'reason.fewerCols': '3列未満です',
+  'reason.emptyKanji': '漢字が空です',
+  'reason.emptyMeaning': '意味が空です',
+  'reason.noKana': '読みにかながありません',
+  'reason.noHiragana': '読みにひらがながありません',
+  'lib.tooDeep': '階層が深すぎます。レベル/本/章の3階層までです（中身の階層も含みます）。',
   'drill.scope': '{n}語を練習中です。',
   'drill.change': '変更',
-  'credit.line': '単語・漢字データ: JMdict, KANJIDIC, KRADFILE（EDRDG, CC BY-SA 4.0）、kanjium（CC BY-SA 4.0）。似た漢字: KanjiVG（CC BY-SA 3.0）。',
+  'credit.line':
+    '単語・漢字データ: JMdict, KANJIDIC, KRADFILE（EDRDG, CC BY-SA 4.0）、kanjium（CC BY-SA 4.0）。似た漢字: KanjiVG（CC BY-SA 3.0）。',
 }
 
 export const CHATGPT_PROMPT = `I will send you a photo of a Japanese textbook vocabulary page. Read every vocabulary entry on it and return a TSV table inside a single code block.
@@ -291,7 +307,14 @@ export function translate(
   vars?: Record<string, string | number>,
 ): string {
   const s = (lang === 'ja' ? ja : en)[key]
-  return vars ? s.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? '')) : s
+  // `{n|word|words}` picks by n === 1 (English only; JA strings have no such form)
+  return vars
+    ? s
+        .replace(/\{(\w+)\|([^|}]*)\|([^}]*)\}/g, (_, k: string, one: string, many: string) =>
+          vars[k] === 1 ? one : many,
+        )
+        .replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ''))
+    : s
 }
 
 export function useT(): TFn {
