@@ -1,5 +1,6 @@
 import { LOOKALIKE } from './distractors/lookalike'
 import { lev } from './distractors/util'
+import { loadNeighbours, TAG, type Neighbours } from './neighbours'
 import type { Rng } from './types'
 
 /** Real-word look-alike candidates from the bundled dictionary (JMdict common words, KanjiVG similarity)
@@ -31,17 +32,31 @@ const scriptOf = (s: string): Script =>
 let dict: Dict | null = null
 let byKanji = new Map<string, DictWord[]>()
 let byScript: Record<Script, DictWord[]> = { kanji: [], kata: [], hira: [] }
+let nb: Neighbours | null = null
+let byKey = new Map<string, number>() // kanji|reading -> dict index
+let byKanjiIdx = new Map<string, number[]>()
 
 export function setDict(d: Dict | null) {
   dict = d
+  nb = null
+  byKey = new Map()
+  byKanjiIdx = new Map()
   byKanji = new Map()
   byScript = { kanji: [], kata: [], hira: [] }
+  d?.words.forEach((w, i) => {
+    byKey.set(w.kanji + '|' + w.reading, i)
+    byKanjiIdx.set(w.kanji, [...(byKanjiIdx.get(w.kanji) ?? []), i])
+  })
   for (const w of d?.words ?? []) {
     byScript[scriptOf(w.kanji)].push(w)
     for (const c of new Set(w.kanji)) if (isKanji(c)) byKanji.set(c, [...(byKanji.get(c) ?? []), w])
   }
 }
 export const hasDict = () => dict !== null
+/** Attach the precomputed neighbour table (rows follow dict word order). */
+export function setNeighbours(n: Neighbours | null) {
+  nb = n && dict && n.words === dict.words.length ? n : null
+}
 
 /** Loads the dictionary chunk once; safe to call repeatedly. */
 export async function loadDict(): Promise<void> {
@@ -54,6 +69,8 @@ export async function loadDict(): Promise<void> {
     words: raw.w.map(([kanji, reading, gloss]) => ({ kanji, reading, gloss })),
     sim: raw.s,
   })
+  // optional: without the table we fall back to runtime scoring
+  setNeighbours(await loadNeighbours().catch(() => null))
 }
 
 /** Kanji that look like `c`: hand-made groups first, then component-based neighbours. */
@@ -61,7 +78,12 @@ export function similarKanji(c: string): string[] {
   return [...new Set([...(LOOKALIKE.get(c) ?? []), ...(dict?.sim[c] ?? '')])]
 }
 
-const tokens = (s: string) => new Set(s.toLowerCase().match(/[a-z]{4,}/g) ?? [])
+const STOP = new Set(['the', 'and', 'for', 'with', 'from', 'that', 'this', 'not', 'its', 'one'])
+// words of 3+ letters plus the whole gloss, so short glosses ("and", "so", "be") still collide
+const tokens = (s: string) => {
+  const l = s.toLowerCase().trim()
+  return new Set([...(l.match(/[a-z]{3,}/g) ?? []).filter((t) => !STOP.has(t)), l])
+}
 const overlaps = (a: Set<string>, b: Set<string>) => [...a].some((t) => b.has(t))
 
 function score(a: Target, c: DictWord, script: Script): number {
@@ -105,8 +127,84 @@ export function lookalikeWords(
   rng: Rng,
   n: number,
   skipReading = false,
+  allowSyn = false,
 ): Hit[] {
   if (!dict) return []
+  const pre = fromNeighbours(a, deck, rng, n, skipReading, allowSyn)
+  if (pre.length >= n) return pre
+  const have = new Set(pre.map((h) => h.kanji + '|' + h.reading))
+  return [
+    ...pre,
+    ...runtimeWords(a, deck, rng, n, skipReading).filter(
+      (h) => !have.has(h.kanji + '|' + h.reading),
+    ),
+  ].slice(0, n)
+}
+
+function dictIndex(a: Target): number {
+  const i = byKey.get(a.kanji + '|' + a.reading)
+  if (i !== undefined) return i
+  const c = byKanjiIdx.get(a.kanji)
+  return c?.length === 1 ? c[0]! : -1
+}
+
+/** English meanings of neighbours for an English-meaning question: never syn-flagged, never overlapping the answer. */
+export function neighbourMeanings(a: Target): string[] {
+  const i = nb && dict ? dictIndex(a) : -1
+  if (i < 0 || !nb || !dict) return []
+  const mine = tokens(a.meaning)
+  return nb
+    .row(i)
+    .filter(([, bits]) => !(bits & TAG.syn))
+    .map(([j]) => dict!.words[j]?.gloss ?? '')
+    .filter((g) => g && g !== a.meaning && !overlaps(mine, tokens(g)))
+}
+
+const TAG_ORDER = [TAG.looks, TAG.reads, TAG.means, TAG.homophone]
+
+/** Precomputed neighbours, mixed by tag (looks, reads, means, homophone round-robin) so options differ in kind;
+ *  words from the user's deck go first within their tag. Syn-flagged words only when `allowSyn`. */
+function fromNeighbours(
+  a: Target,
+  deck: { kanji: string; reading: string }[],
+  rng: Rng,
+  n: number,
+  skipReading: boolean,
+  allowSyn: boolean,
+): Hit[] {
+  const i = nb && dict ? dictIndex(a) : -1
+  if (i < 0 || !nb || !dict) return []
+  const script = scriptOf(a.kanji)
+  const mine = new Set(deck.map((d) => d.kanji + '|' + d.reading))
+  const seen = new Set<string>()
+  const groups: [number, Hit][][] = TAG_ORDER.map(() => [])
+  nb.row(i).forEach(([j, bits], rank) => {
+    const w = dict!.words[j]
+    if (!w || w.kanji === a.kanji || scriptOf(w.kanji) !== script) return
+    if (bits & TAG.syn && !allowSyn) return
+    if (skipReading && w.reading === a.reading) return
+    const key = w.kanji + '|' + w.reading
+    if (seen.has(key)) return
+    seen.add(key)
+    const g = TAG_ORDER.findIndex((t) => bits & t)
+    if (g >= 0) groups[g]!.push([rank - (mine.has(key) ? 4 : 0) + rng() * 2, w])
+  })
+  const lists = groups.map((g) =>
+    g.sort((x, y) => x[0] - y[0]).map(([, w]) => ({ kanji: w.kanji, reading: w.reading })),
+  )
+  const out: Hit[] = []
+  for (let r = 0; out.length < n && lists.some((l) => r < l.length); r++)
+    for (const l of lists) if (l[r] && out.length < n) out.push(l[r]!)
+  return out
+}
+
+function runtimeWords(
+  a: Target,
+  deck: { kanji: string; reading: string; meaning: string }[],
+  rng: Rng,
+  n: number,
+  skipReading: boolean,
+): Hit[] {
   const script = scriptOf(a.kanji)
   const pool = new Map<string, { w: DictWord; deck: boolean }>()
   const add = (w: DictWord, fromDeck: boolean) => {

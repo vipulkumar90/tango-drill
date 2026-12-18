@@ -1,7 +1,7 @@
 import { englishDistractors, kanjiDistractors, readingDistractors } from './distractors'
 import { LOOKALIKE } from './distractors/lookalike'
 import { lev, shuffle } from './distractors/util'
-import { lookalikeWords } from './similar'
+import { lookalikeWords, neighbourMeanings } from './similar'
 import type { Face, Question, QuestionKind, Rng, Word } from './types'
 
 const sig = (f: Face) => `${f.kanji ?? ''}|${f.reading ?? ''}|${f.meaning ?? ''}`
@@ -20,17 +20,17 @@ export function buildQuestion(
   let ds: Face[]
   const target = { kanji: w.kanji, reading: w.reading, meaning: w.meaning }
   // real look-alike words (own readings); empty until the dictionary has loaded
-  const alike = (pool: Word[], skipReading = false) =>
-    lookalikeWords(target, pool, rng, 12, skipReading)
-  const rd = (pool: Word[]) =>
+  const alike = (pool: Word[], skipReading = false, allowSyn = false) =>
+    lookalikeWords(target, pool, rng, 12, skipReading, allowSyn)
+  const rd = (pool: Word[], allowSyn = false) =>
     readingDistractors(
       w.reading,
-      [...pool.map((o) => o.reading), ...alike(pool).map((x) => x.reading)],
+      [...pool.map((o) => o.reading), ...alike(pool, false, allowSyn).map((x) => x.reading)],
       N,
       rng,
     )
-  const kj = (pool: Word[]) => {
-    const real = alike(pool).map((x) => x.kanji)
+  const kj = (pool: Word[], allowSyn = false) => {
+    const real = alike(pool, false, allowSyn).map((x) => x.kanji)
     return real.length >= 3
       ? real
       : [
@@ -43,10 +43,11 @@ export function buildQuestion(
           ),
         ]
   }
+  // neighbour glosses (never syn-flagged) only top up a thin deck, so deck meanings keep priority
   const en = (pool: Word[]) =>
     englishDistractors(
       w.meaning,
-      pool.map((o) => o.meaning),
+      [...pool.map((o) => o.meaning), ...(pool.length < 6 ? neighbourMeanings(target) : [])],
       N,
       rng,
     )
@@ -59,8 +60,8 @@ export function buildQuestion(
     prompt = { reading: w.reading }
     correct = { kanji: w.kanji, meaning: w.meaning }
     const pool = others.filter((o) => o.reading !== w.reading) // same-reading words would be valid answers
-    const real = alike(pool, true).map((x) => x.kanji)
-    const ks = real.length >= 3 ? real : kj(pool)
+    const real = alike(pool, true, true).map((x) => x.kanji)
+    const ks = real.length >= 3 ? real : kj(pool, true)
     const ms = en(pool)
     ds = []
     // round-robin so the wrong pairs differ from the answer in kanji only, meaning only, or both
@@ -109,7 +110,7 @@ export function buildQuestion(
   } else {
     prompt = { kanji: w.kanji }
     correct = { reading: w.reading }
-    ds = rd(others).map((reading) => ({ reading }))
+    ds = rd(others, true).map((reading) => ({ reading }))
   }
 
   const seen = new Set([sig(correct)])

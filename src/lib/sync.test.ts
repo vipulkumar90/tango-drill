@@ -9,6 +9,7 @@ import {
   mergeProgress,
   mergeSnapshot,
   normalizeCode,
+  slotExists,
   syncNow,
 } from './sync'
 
@@ -112,5 +113,17 @@ describe('sync lib', () => {
     expect(parseSnapshot({ deck: [], progress: { a: { ...st('a', '1', 1), box: 9 } } })).toBeNull()
     expect(parseSnapshot({ deck: [], progress: { a: st('b', '1', 1) } })).toBeNull()
     expect(parseSnapshot(JSON.parse('{"deck":[],"progress":{"__proto__":{}}}'))).toBeNull()
+  })
+})
+
+describe('slotExists', () => {
+  const res = (status: number, body: unknown = {}) =>
+    (async () => new Response(JSON.stringify(body), { status })) as unknown as typeof fetch
+  it('false on 404, true when the slot holds a snapshot', async () => {
+    expect(await slotExists('h', res(404))).toBe(false)
+    expect(await slotExists('h', res(200, { deck: [], progress: {} }))).toBe(true)
+  })
+  it('throws on server error so the UI does not offer to create', async () => {
+    await expect(slotExists('h', res(500))).rejects.toThrow()
   })
 })

@@ -78,6 +78,8 @@ export async function pull(hash: string, f: Fetch = fetch): Promise<Snapshot | n
   if (!s) throw new Error('sync pull: bad data')
   return s
 }
+/** True if a slot with this hash already holds data. Throws on network or server error. */
+export const slotExists = async (hash: string, f: Fetch = fetch) => (await pull(hash, f)) !== null
 export async function push(hash: string, s: Snapshot, f: Fetch = fetch): Promise<void> {
   const body = JSON.stringify(s)
   if (body.length > MAX_BYTES) throw new Error('deck too large to sync')

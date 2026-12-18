@@ -35,7 +35,11 @@ Local storage is the source of truth. In Deck, "Create sync code" makes a random
 
 ## Data and credits
 
-Look-alike words come from a bundled, trimmed copy of JMdict (common words, from the scriptin/jmdict-simplified build) and similar kanji computed from KanjiVG stroke components, plus a hand-made list. JMdict is the property of the Electronic Dictionary Research and Development Group, used under CC BY-SA 4.0; KanjiVG is by Ulrich Apel, CC BY-SA 3.0. Rebuild with `node scripts/build-dict.mjs <folder with jmdict-eng-common json and kvg.xml>`. The data (about 440 KB gzipped) loads lazily and is cached for offline use.
+Look-alike options come from a precomputed table (`src/data/neighbours.bin`, top 8 neighbours for about 22,000 common words, about 360 KB gzipped) that is loaded lazily and cached for offline use. Each neighbour is a real common word that looks like, reads like or means something close to the answer, limited to words whose kanji are all JLPT N1 or easier. Similar kanji are computed from KanjiVG stroke shapes, KRADFILE components, KANJIDIC2 readings and kanjium phonetic series.
+
+This app uses the JMdict/EDICT, KANJIDIC and KRADFILE files of the Electronic Dictionary Research and Development Group (https://www.edrdg.org), under CC BY-SA 4.0 (https://www.edrdg.org/edrdg/licence.html). Kanji phonetic and homonym additions by Uros O. (kanjium, https://github.com/mifunetoshiro/kanjium, CC BY-SA 4.0). KanjiVG by Ulrich Apel, CC BY-SA 3.0. The derived data is released under CC BY-SA 4.0, see `data/LICENSE-DATA.md`.
+
+Rebuild with `node scripts/build-dict.mjs <raw folder>` (word list) and `node scripts/build-neighbours.mjs <raw folder with jm/ and kd/>` (neighbour table).
 
 ## Tech
 

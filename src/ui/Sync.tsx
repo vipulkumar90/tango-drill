@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Snapshot } from '../lib/backup'
 import { parseBackupText, MAX_BYTES } from '../lib/backup'
-import { generateCode, mergeSnapshot } from '../lib/sync'
+import { generateCode, hashCode, mergeSnapshot, normalizeCode, slotExists } from '../lib/sync'
 import { useT } from './i18n'
 import type { SyncApi } from './useSync'
 import './sync.css'
@@ -16,6 +16,8 @@ export function Sync({ sync, snap, onMerge }: Props) {
   const t = useT()
   const [entry, setEntry] = useState('')
   const [note, setNote] = useState('')
+  const [confirm, setConfirm] = useState<string | null>(null)
+  const [checking, setChecking] = useState(false)
   const { code, state, lastAt } = sync
 
   const copy = async () => {
@@ -26,7 +28,21 @@ export function Sync({ sync, snap, onMerge }: Props) {
       setNote(t('sync.copyFailed'))
     }
   }
-  const join = () => setNote(sync.enable(entry) ? '' : t('sync.badCode'))
+  const join = async () => {
+    const n = normalizeCode(entry)
+    if (!n) return setNote(t('sync.badCode'))
+    setChecking(true)
+    try {
+      if (await slotExists(await hashCode(n)))
+        return setNote(sync.enable(entry) ? '' : t('sync.badCode'))
+      setNote('')
+      setConfirm(entry)
+    } catch {
+      setNote(t('sync.checkFailed'))
+    } finally {
+      setChecking(false)
+    }
+  }
   const download = () => {
     const url = URL.createObjectURL(
       new Blob([JSON.stringify({ ...snap, updatedAt: new Date().toISOString() })], {
@@ -90,7 +106,10 @@ export function Sync({ sync, snap, onMerge }: Props) {
             <input
               className="sync-input"
               value={entry}
-              onChange={(e) => setEntry(e.target.value)}
+              onChange={(e) => {
+                setEntry(e.target.value)
+                setConfirm(null)
+              }}
               autoCapitalize="characters"
               autoComplete="off"
               spellCheck={false}
@@ -98,10 +117,27 @@ export function Sync({ sync, snap, onMerge }: Props) {
             />
           </label>
           <div className="row">
-            <button className="btn" onClick={join} disabled={!entry.trim()}>
+            <button className="btn" onClick={() => void join()} disabled={!entry.trim() || checking}>
               {t('sync.join')}
             </button>
           </div>
+          {confirm && (
+            <div className="row" role="alert">
+              <p className="sync-warn">{t('sync.notFound')}</p>
+              <button className="btn" autoFocus onClick={() => setConfirm(null)}>
+                {t('sync.cancel')}
+              </button>
+              <button
+                className="btn"
+                onClick={() => {
+                  setConfirm(null)
+                  setNote(sync.enable(confirm) ? '' : t('sync.badCode'))
+                }}
+              >
+                {t('sync.createSlot')}
+              </button>
+            </div>
+          )}
         </>
       )}
       <h3>{t('sync.backup')}</h3>

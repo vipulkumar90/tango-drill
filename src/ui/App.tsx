@@ -213,6 +213,10 @@ export function App() {
           KanjiVG
         </a>
         {' · '}
+        <a href="https://github.com/mifunetoshiro/kanjium" rel="noopener">
+          kanjium
+        </a>
+        {' · '}
         {t('credit.line')}
       </footer>
     </div>

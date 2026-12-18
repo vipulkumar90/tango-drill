@@ -81,6 +81,10 @@ export const en = {
   'sync.create': 'Create sync code',
   'sync.enter': 'Or enter the code from your other device',
   'sync.join': 'Connect',
+  'sync.notFound': 'No data found for this code. Create a new slot with it?',
+  'sync.createSlot': 'Create',
+  'sync.cancel': 'Cancel',
+  'sync.checkFailed': 'Could not reach the server to check this code. Try again.',
   'sync.badCode': 'That code is not valid. It has 28 letters and digits.',
   'sync.on': 'Sync is on. Enter this code on your other devices.',
   'sync.warn':
@@ -128,7 +132,7 @@ export const en = {
   'drill.scope': 'Drilling {n} words.',
   'drill.change': 'Change',
   'credit.line':
-    'Look-alike words: JMdict (EDRDG, CC BY-SA 4.0). Similar kanji: KanjiVG (CC BY-SA 3.0).',
+    'Words and kanji data: JMdict, KANJIDIC, KRADFILE (EDRDG, CC BY-SA 4.0), kanjium (CC BY-SA 4.0). Similar kanji: KanjiVG (CC BY-SA 3.0).',
 }
 
 export type Key = keyof typeof en
@@ -193,7 +197,7 @@ export const ja: Record<Key, string> = {
   'drill.keys': '1〜4キーで回答、矢印キーで選択肢を移動。EnterまたはSpaceで次へ進みます。',
   'drill.sentence': '例文',
   'drill.error': '問題を作れませんでした: {msg}',
-  'words.title': '進み具合',
+  'words.title': '学習の進み具合',
   'words.total': '単語数',
   'words.unseen': '未出題',
   'words.learning': 'ふりがなあり',
@@ -215,6 +219,10 @@ export const ja: Record<Key, string> = {
   'sync.create': '同期コードを作成',
   'sync.enter': 'または、別の端末のコードを入力',
   'sync.join': '接続',
+  'sync.notFound': 'このコードのデータが見つかりません。このコードで新しく作成しますか？',
+  'sync.createSlot': '作成する',
+  'sync.cancel': 'キャンセル',
+  'sync.checkFailed': 'サーバーに接続できず、コードを確認できませんでした。もう一度お試しください。',
   'sync.badCode': 'このコードは正しくありません。英数字28文字です。',
   'sync.on': '同期はオンです。他の端末でこのコードを入力してください。',
   'sync.warn':
@@ -260,7 +268,7 @@ export const ja: Record<Key, string> = {
   'deck.tags': 'タグ',
   'drill.scope': '{n}語を練習中です。',
   'drill.change': '変更',
-  'credit.line': '似た単語: JMdict（EDRDG, CC BY-SA 4.0）。似た漢字: KanjiVG（CC BY-SA 3.0）。',
+  'credit.line': '単語・漢字データ: JMdict, KANJIDIC, KRADFILE（EDRDG, CC BY-SA 4.0）、kanjium（CC BY-SA 4.0）。似た漢字: KanjiVG（CC BY-SA 3.0）。',
 }
 
 export const CHATGPT_PROMPT = `I will send you a photo of a Japanese textbook vocabulary page. Read every vocabulary entry on it and return a TSV table inside a single code block.
