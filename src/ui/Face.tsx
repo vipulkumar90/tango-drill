@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import type { Face } from '../lib/types'
 import { splitRuby } from '../lib/ruby'
 import { highlight } from './highlight'
@@ -8,12 +9,12 @@ export function Ruby({ kanji, reading }: { kanji: string; reading: string }) {
     <ruby>
       {splitRuby(kanji, reading).map((p, i) =>
         p.rt ? (
-          <span key={i}>
+          <Fragment key={i}>
             {p.text}
             <rt>{p.rt}</rt>
-          </span>
+          </Fragment>
         ) : (
-          p.text
+          <Fragment key={i}>{p.text}</Fragment>
         ),
       )}
     </ruby>
