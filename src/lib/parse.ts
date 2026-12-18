@@ -1,4 +1,5 @@
 import type { ParseError, ParseResult, Word } from './types'
+import { cleanTags, joinPath, SEP } from './tree'
 
 const HEADER_RE = /kanji|hiragana|reading|english|meaning|漢字|ひらがな|読み|意味/i
 const KANA_RE = /[\u3041-\u3096\u30a1-\u30f6]/
@@ -39,6 +40,28 @@ function splitFields(line: string, delim: string): string[] {
   return out
 }
 
+type Col = 'kanji' | 'reading' | 'meaning' | 'sentence' | 'level' | 'book' | 'chapter' | 'tags'
+const COLS: [Col, RegExp][] = [
+  ['kanji', /^(kanji|漢字|word|単語)$/i],
+  ['reading', /^(hiragana|reading|ひらがな|読み|よみ)$/i],
+  ['meaning', /^(english|meaning|意味)$/i],
+  ['sentence', /^(sentence|example|例文)$/i],
+  ['level', /^(level|レベル)$/i],
+  ['book', /^(book|教材|本)$/i],
+  ['chapter', /^(chapter|chap|章|課)$/i],
+  ['tags', /^(tags?|タグ)$/i],
+]
+/** Column index per name from a header row, only when it names a level/book/chapter/tags column. */
+function namedColumns(header: string[]): Partial<Record<Col, number>> | null {
+  const idx: Partial<Record<Col, number>> = {}
+  header.forEach((h, i) => {
+    const c = COLS.find(([, rx]) => rx.test(h.trim()))
+    if (c && idx[c[0]] === undefined) idx[c[0]] = i
+  })
+  const extra = idx.level ?? idx.book ?? idx.chapter ?? idx.tags
+  return extra === undefined ? null : idx
+}
+
 export function parseDeck(text: string): ParseResult {
   const rawLines = text.replace(/^\uFEFF/, '').split(/\r\n|\r|\n/)
   const rows: { n: number; raw: string; line: string }[] = []
@@ -59,7 +82,11 @@ export function parseDeck(text: string): ParseResult {
   const delim = joined.includes('\t') ? '\t' : joined.includes('|') ? '|' : ','
   // shortcut: one delimiter for the whole input; mixed-delimiter pastes are not supported.
 
-  if (rows.length && HEADER_RE.test(rows[0]!.line)) rows.shift()
+  let named: Partial<Record<Col, number>> | null = null
+  if (rows.length && HEADER_RE.test(rows[0]!.line)) {
+    named = namedColumns(splitFields(rows[0]!.line, delim))
+    rows.shift()
+  }
 
   const words: Word[] = []
   const errors: ParseError[] = []
@@ -71,8 +98,9 @@ export function parseDeck(text: string): ParseResult {
       err('fewer than 3 columns')
       continue
     }
-    const kanji = f[0] ?? ''
-    const meaning = f[2] ?? ''
+    const at = (c: Col, legacy: number) => f[named ? (named[c] ?? -1) : legacy] ?? ''
+    const kanji = at('kanji', 0)
+    const meaning = at('meaning', 2)
     if (!kanji) {
       err('empty kanji')
       continue
@@ -81,11 +109,11 @@ export function parseDeck(text: string): ParseResult {
       err('empty meaning')
       continue
     }
-    if (!KANA_RE.test(f[1] ?? '')) {
+    if (!KANA_RE.test(at('reading', 1))) {
       err('reading has no kana')
       continue
     }
-    const reading = toHiragana(f[1] ?? '')
+    const reading = toHiragana(at('reading', 1))
     if (!HIRA_RE.test(reading)) {
       err('reading has no hiragana')
       continue
@@ -93,15 +121,21 @@ export function parseDeck(text: string): ParseResult {
     const id = kanji + '|' + reading
     if (seen.has(id)) continue
     seen.add(id)
+    const path = named ? joinPath(at('level', -1), at('book', -1), at('chapter', -1)) : ''
+    const tags = named ? cleanTags(at('tags', -1)) : []
     words.push({
       id,
       kanji,
       reading,
       meaning,
-      sentence: f
-        .slice(3)
-        .join(delim === '\t' ? ' ' : delim)
-        .trim(),
+      sentence: named
+        ? at('sentence', -1)
+        : f
+            .slice(3)
+            .join(delim === '\t' ? ' ' : delim)
+            .trim(),
+      ...(path && { path }),
+      ...(tags.length > 0 && { tags }),
     })
   }
   return { words, errors }
@@ -113,7 +147,19 @@ export function csvField(s: string): string {
 }
 
 export function toCsv(words: Word[]): string {
-  const head = ['kanji', 'hiragana', 'english', 'sentence']
-  const body = words.map((w) => [w.kanji, w.reading, w.meaning, w.sentence])
+  const head = ['kanji', 'hiragana', 'english', 'sentence', 'level', 'book', 'chapter', 'tags']
+  const body = words.map((w) => {
+    const [level = '', book = '', ...rest] = (w.path ?? '').split(SEP)
+    return [
+      w.kanji,
+      w.reading,
+      w.meaning,
+      w.sentence,
+      level,
+      book,
+      rest.join(SEP),
+      (w.tags ?? []).join(';'),
+    ]
+  })
   return [head, ...body].map((r) => r.map(csvField).join(',')).join('\r\n')
 }

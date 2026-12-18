@@ -1,9 +1,11 @@
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import type { ParseResult, Word } from '../lib/types'
 import { parseDeck } from '../lib/parse'
+import { allTags, cleanTags, joinPath, SEP } from '../lib/tree'
 import { exportCsv, saveDeck } from '../lib/storage'
 import { SAMPLE_TSV } from '../data/sample'
 import { CHATGPT_PROMPT, useT } from './i18n'
+import './library.css'
 
 interface Props {
   deck: Word[]
@@ -19,6 +21,12 @@ export function Deck({ deck, setDeck, onDone }: Props) {
   const [note, setNote] = useState('')
   const [bad, setBad] = useState(false)
   const file = useRef<HTMLInputElement>(null)
+  const [dest, setDest] = useState({ level: '', book: '', chapter: '', tags: '' })
+  const known = useMemo(() => {
+    const segs = deck.map((w) => (w.path ?? '').split(SEP))
+    const uniq = (i: number) => [...new Set(segs.map((s) => s[i]).filter(Boolean))] as string[]
+    return { level: uniq(0), book: uniq(1), chapter: uniq(2), tags: allTags(deck) }
+  }, [deck])
 
   const check = (s = text) => {
     setRes(parseDeck(s))
@@ -59,7 +67,21 @@ export function Deck({ deck, setDeck, onDone }: Props) {
     if (!res?.words.length) return
     const map = new Map<string, Word>()
     for (const w of mode === 'append' ? deck : []) map.set(w.id, w)
-    for (const w of res.words) map.set(w.id, w)
+    // a word's own CSV columns win, then the form below, then where it already lived
+    const formPath = joinPath(dest.level, dest.book, dest.chapter)
+    const formTags = cleanTags(dest.tags)
+    const now = new Date().toISOString()
+    for (const w of res.words) {
+      const old = map.get(w.id)
+      const path = w.path ?? (formPath || old?.path)
+      const tags = w.tags ?? (formTags.length ? formTags : old?.tags)
+      map.set(w.id, {
+        ...w,
+        ...(path && { path }),
+        ...(tags?.length && { tags }),
+        mtime: now,
+      })
+    }
     const next = [...map.values()]
     if (!saveDeck(next)) {
       setBad(true)
@@ -166,6 +188,40 @@ export function Deck({ deck, setDeck, onDone }: Props) {
                   </li>
                 ))}
               </ul>
+              <fieldset className="dest">
+                <legend>{t('deck.fileInto')}</legend>
+                {(['level', 'book', 'chapter'] as const).map((k) => (
+                  <label key={k} className="field">
+                    <span>{t(`deck.${k}`)}</span>
+                    <input
+                      className="lib-input"
+                      list={`dl-${k}`}
+                      value={dest[k]}
+                      onChange={(e) => setDest({ ...dest, [k]: e.target.value })}
+                    />
+                    <datalist id={`dl-${k}`}>
+                      {known[k].map((v) => (
+                        <option key={v} value={v} />
+                      ))}
+                    </datalist>
+                  </label>
+                ))}
+                <label className="field">
+                  <span>{t('deck.tags')}</span>
+                  <input
+                    className="lib-input"
+                    list="dl-tags"
+                    value={dest.tags}
+                    onChange={(e) => setDest({ ...dest, tags: e.target.value })}
+                  />
+                  <datalist id="dl-tags">
+                    {known.tags.map((v) => (
+                      <option key={v} value={v} />
+                    ))}
+                  </datalist>
+                </label>
+                <p className="muted small">{t('deck.fileHint')}</p>
+              </fieldset>
               <fieldset className="modes">
                 <label>
                   <input

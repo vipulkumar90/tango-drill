@@ -4,10 +4,13 @@ import type { Progress, Word } from './types'
 export interface Snapshot {
   deck: Word[]
   progress: Progress
+  /** id -> ISO time the word was deleted; lets deletions sync. Omitted when empty. */
+  gone?: Record<string, string>
 }
 export const MAX_BYTES = 1_000_000
 const MAX_WORDS = 10_000
 const MAX_STR = 1_000
+const MAX_TAGS = 20
 
 const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -16,7 +19,7 @@ const num = (v: unknown): v is number => typeof v === 'number' && Number.isFinit
 const onlyKeys = (o: Record<string, unknown>, keys: string[]) =>
   Object.keys(o).every((k) => keys.includes(k))
 
-const WORD_KEYS = ['id', 'kanji', 'reading', 'meaning', 'sentence']
+const WORD_KEYS = ['id', 'kanji', 'reading', 'meaning', 'sentence', 'path', 'tags', 'mtime']
 const STATE_KEYS = ['id', 'furigana', 'streak', 'box', 'dueAt', 'seen', 'correct', 'miss', 'lastAt']
 
 function validWord(w: unknown): w is Word {
@@ -28,7 +31,11 @@ function validWord(w: unknown): w is Word {
     str(w.kanji) &&
     str(w.reading) &&
     str(w.meaning) &&
-    str(w.sentence)
+    str(w.sentence) &&
+    (w.path === undefined || str(w.path)) &&
+    (w.mtime === undefined || str(w.mtime)) &&
+    (w.tags === undefined ||
+      (Array.isArray(w.tags) && w.tags.length <= MAX_TAGS && w.tags.every(str)))
   )
 }
 function validState(s: unknown, id: string): boolean {
@@ -51,7 +58,7 @@ function validState(s: unknown, id: string): boolean {
 
 /** Strict: any bad field rejects the whole thing (never trust input). Returns a clean copy or null. */
 export function parseSnapshot(v: unknown): Snapshot | null {
-  if (!isObj(v) || !onlyKeys(v, ['deck', 'progress', 'updatedAt'])) return null
+  if (!isObj(v) || !onlyKeys(v, ['deck', 'progress', 'updatedAt', 'gone'])) return null
   if (v.updatedAt !== undefined && !str(v.updatedAt)) return null
   if (!Array.isArray(v.deck) || v.deck.length > MAX_WORDS || !v.deck.every(validWord)) return null
   if (!isObj(v.progress)) return null
@@ -63,7 +70,19 @@ export function parseSnapshot(v: unknown): Snapshot | null {
       lastAt: (s as { lastAt?: string }).lastAt ?? '',
     }
   }
-  return { deck: v.deck.map((w) => ({ ...w })), progress }
+  const gone: Record<string, string> = {}
+  if (v.gone !== undefined) {
+    if (!isObj(v.gone) || Object.keys(v.gone).length > MAX_WORDS) return null
+    for (const [id, t] of Object.entries(v.gone)) {
+      if (id === '__proto__' || !str(id) || !str(t)) return null
+      gone[id] = t
+    }
+  }
+  return {
+    deck: v.deck.map((w) => ({ ...w })),
+    progress,
+    ...(Object.keys(gone).length > 0 && { gone }),
+  }
 }
 
 /** Parse backup file text (1 MB cap). */

@@ -86,7 +86,7 @@ for (const [ch, { total, comps }] of kanjiComps) {
       if (p === ch) continue
       const pt = kanjiComps.get(p)
       const cover = n / Math.max(total, pt.total)
-      if (cover < 0.3) continue
+      if (cover < 0.5) continue
       const s = cover - Math.abs(total - pt.total) * 0.01
       if ((score.get(p) ?? 0) < s) score.set(p, s)
     }

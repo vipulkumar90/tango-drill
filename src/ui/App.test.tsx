@@ -20,7 +20,10 @@ describe('App smoke', () => {
     const el2 = document.createElement('div')
     const root2 = createRoot(el2)
     await act(async () => root2.render(<App />))
+    // Drill waits for the lazy look-alike dictionary: poll, letting React flush between tries
+    for (let i = 0; i < 100 && !el2.querySelector('[role=radio]'); i++)
+      await act(async () => void (await new Promise((r) => setTimeout(r, 100))))
     expect(el2.querySelectorAll('[role=radio]').length).toBe(4)
     await act(async () => root2.unmount())
-  })
+  }, 20000)
 })

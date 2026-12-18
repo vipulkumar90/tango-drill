@@ -5,6 +5,9 @@ export interface Word {
   reading: string // hiragana
   meaning: string
   sentence: string
+  path?: string // 'N3/Book 1/Chap 1'; missing = Inbox
+  tags?: string[]
+  mtime?: string // ISO time of the last import/move/tag edit, for sync
 }
 
 export interface ParseError {

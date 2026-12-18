@@ -1,25 +1,32 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
+import { loadDict } from '../lib/similar'
 import type { Progress, Word } from '../lib/types'
 import type { Snapshot } from '../lib/backup'
 import { buildProgress, emptyQueue } from '../lib/session'
 import {
   loadDeck,
+  loadGone,
   loadProgress,
+  loadScope,
   resetProgress,
   saveDeck,
+  saveGone,
   saveProgress,
   saveQueue,
+  saveScope,
 } from '../lib/storage'
+import { inScope } from '../lib/tree'
 import { Deck } from './Deck'
 import { Drill } from './Drill'
 import { Words } from './Words'
+import { Library } from './Library'
 import { Sync } from './Sync'
 import { useSync } from './useSync'
 import { useT } from './i18n'
 import { useLang, useTheme } from './prefs'
 
-type Screen = 'drill' | 'words' | 'deck'
-const NAV: Screen[] = ['drill', 'words', 'deck']
+type Screen = 'drill' | 'library' | 'words' | 'deck'
+const NAV: Screen[] = ['drill', 'library', 'words', 'deck']
 
 export function App() {
   const t = useT()
@@ -32,24 +39,67 @@ export function App() {
   const [screen, setScreen] = useState<Screen>(() => (loadDeck().length ? 'drill' : 'deck'))
   const [epoch, setEpoch] = useState(0) // remounts Drill after deck/progress changes
 
-  const setDeck = (w: Word[]) => {
-    const p = buildProgress(w, progress, new Date().toISOString())
-    setDeckRaw(w)
-    setProgress(p)
+  // the look-alike dictionary loads lazily; Drill waits for it (or its failure) so no question is built without it
+  const [dictReady, setDictReady] = useState(false)
+  useEffect(() => {
+    loadDict()
+      .catch(() => {})
+      .finally(() => setDictReady(true))
+  }, [])
+  const [gone, setGone] = useState<Record<string, string>>(loadGone)
+  const [scope, setScope] = useState<string[]>(loadScope)
+
+  /** Every deck change goes through here: tombstones for removed words, progress rebuilt, scope pruned. */
+  const commit = (next: Word[]) => {
+    const now = new Date().toISOString()
+    const ids = new Set(next.map((w) => w.id))
+    const g = { ...gone }
+    for (const w of deck) if (!ids.has(w.id)) g[w.id] = now
+    for (const id of ids) delete g[id]
+    const p = buildProgress(next, progress, now)
+    const sc = scope.filter((e) => next.some((w) => inScope(w, [e])))
+    saveDeck(next)
+    saveGone(g)
     saveProgress(p)
-    setEpoch((e) => e + 1)
+    setGone(g)
+    setDeckRaw(next)
+    setProgress(p)
+    if (sc.length !== scope.length) changeScope(sc)
+    else setEpoch((e) => e + 1)
+  }
+  const setDeck = (w: Word[]) => {
+    commit(w)
     setScreen('drill')
   }
+  const changeScope = (s: string[]) => {
+    setScope(s)
+    saveScope(s)
+    saveQueue(emptyQueue()) // the unlock batches restart for the new range
+    setEpoch((e) => e + 1)
+  }
+  // Drill reports only the words in its range; merge into the full progress and persist here
+  const updateProgress = (part: Progress) => {
+    const full = { ...progress, ...part }
+    setProgress(full)
+    saveProgress(full)
+  }
+  const scopedDeck = useMemo(() => deck.filter((w) => inScope(w, scope)), [deck, scope])
+  const scopedProgress = useMemo(
+    () => buildProgress(scopedDeck, progress, new Date().toISOString()),
+    [scopedDeck, progress],
+  )
   // merged data from sync or a restored backup: persist, and remount Drill only if something changed
   const applyMerged = (m: Snapshot) => {
     const p = buildProgress(m.deck, m.progress, new Date().toISOString())
     saveDeck(m.deck)
     saveProgress(p)
+    saveGone(m.gone ?? {})
+    setGone(m.gone ?? {})
     setDeckRaw(m.deck)
     setProgress(p)
     setEpoch((e) => e + 1)
   }
-  const snap = { deck, progress }
+  const snap = { deck, progress, ...(Object.keys(gone).length > 0 && { gone }) }
   const sync = useSync(snap, applyMerged)
   const reset = () => {
     resetProgress()
@@ -116,12 +166,34 @@ export function App() {
       </header>
       <main className="main">
         {screen === 'drill' && (
-          <Drill
-            key={epoch}
+          <>
+            {scope.length > 0 && (
+              <p className="scope-note muted">
+                {t('drill.scope', { n: scopedDeck.length })}{' '}
+                <button className="linklike" onClick={() => setScreen('library')}>
+                  {t('drill.change')}
+                </button>
+              </p>
+            )}
+            {dictReady && (
+              <Drill
+                key={epoch}
+                deck={scopedDeck}
+                progress={scopedProgress}
+                setProgress={updateProgress}
+                onDeck={() => setScreen('deck')}
+              />
+            )}
+          </>
+        )}
+        {screen === 'library' && (
+          <Library
             deck={deck}
             progress={progress}
-            setProgress={setProgress}
-            onDeck={() => setScreen('deck')}
+            scope={scope}
+            onScope={changeScope}
+            onChange={commit}
+            onStart={() => setScreen('drill')}
           />
         )}
         {screen === 'words' && <Words deck={deck} progress={progress} onReset={reset} />}
@@ -132,6 +204,17 @@ export function App() {
           </>
         )}
       </main>
+      <footer className="credits muted small">
+        <a href="https://www.edrdg.org/jmdict/j_jmdict.html" rel="noopener">
+          JMdict
+        </a>
+        {' · '}
+        <a href="https://kanjivg.tagaini.net/" rel="noopener">
+          KanjiVG
+        </a>
+        {' · '}
+        {t('credit.line')}
+      </footer>
     </div>
   )
 }

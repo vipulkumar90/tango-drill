@@ -35,15 +35,33 @@ export function mergeProgress(local: Progress, remote: Progress): Progress {
   }
   return out
 }
-/** Union by id, local wins. shortcut: deletions never propagate, add a tombstone list if that hurts. */
-export function mergeDeck(local: Word[], remote: Word[]): Word[] {
-  const ids = new Set(local.map((w) => w.id))
-  return [...local, ...remote.filter((w) => !ids.has(w.id))]
+type Gone = Record<string, string>
+/** Union by id; the newer mtime wins (tie: local). A word deleted after its last edit is dropped. */
+export function mergeDeck(local: Word[], remote: Word[], gone: Gone = {}): Word[] {
+  const out = new Map(local.map((w) => [w.id, w]))
+  for (const r of remote) {
+    const l = out.get(r.id)
+    if (!l || (r.mtime ?? '') > (l.mtime ?? '')) out.set(r.id, r)
+  }
+  return [...out.values()].filter((w) => !((gone[w.id] ?? '') > (w.mtime ?? '')))
 }
-export const mergeSnapshot = (l: Snapshot, r: Snapshot): Snapshot => ({
-  deck: mergeDeck(l.deck, r.deck),
-  progress: mergeProgress(l.progress, r.progress),
-})
+export function mergeGone(a: Gone = {}, b: Gone = {}): Gone {
+  const out: Gone = { ...a }
+  for (const [id, t] of Object.entries(b)) if (t > (out[id] ?? '')) out[id] = t
+  return out
+}
+export function mergeSnapshot(l: Snapshot, r: Snapshot): Snapshot {
+  const gone = mergeGone(l.gone, r.gone)
+  const deck = mergeDeck(l.deck, r.deck, gone)
+  // forget tombstones that a newer re-add has outlived
+  const live = new Map(deck.map((w) => [w.id, w.mtime ?? '']))
+  for (const id of Object.keys(gone)) if ((live.get(id) ?? '') >= gone[id]!) delete gone[id]
+  return {
+    deck,
+    progress: mergeProgress(l.progress, r.progress),
+    ...(Object.keys(gone).length > 0 && { gone }),
+  }
+}
 export const sameSnapshot = (a: Snapshot, b: Snapshot) =>
   a.deck.length === b.deck.length &&
   Object.keys(a.progress).length === Object.keys(b.progress).length &&

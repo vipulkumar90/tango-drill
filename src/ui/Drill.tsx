@@ -11,7 +11,7 @@ import {
   summary,
   type Queue,
 } from '../lib/session'
-import { loadQueue, saveProgress, saveQueue } from '../lib/storage'
+import { loadQueue, saveQueue } from '../lib/storage'
 import { FaceView, Ruby, Sentence } from './Face'
 import { needlesFor } from './highlight'
 import { useT } from './i18n'
@@ -142,7 +142,6 @@ export function Drill({ deck, progress, setProgress, onDeck }: Props) {
     const np = { ...progress, [after.id]: after }
     const nq = opt.correct ? queue : requeueMiss(queue, after.id, rng)
     setProgress(np)
-    saveProgress(np)
     saveQueue(nq)
     setStats((s) => ({ n: s.n + 1, ok: s.ok + (opt.correct ? 1 : 0) }))
     setSession({ cur: { ...cur, picked: key, after }, err: '', queue: nq })

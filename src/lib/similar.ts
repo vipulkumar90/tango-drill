@@ -86,9 +86,9 @@ function score(a: Target, c: DictWord, script: Script): number {
   })
   const tail = ac[ac.length - 1] === cc[cc.length - 1] && !isKanji(ac[ac.length - 1]!)
   return (
-    shared * 3 +
-    swap * 2.5 +
-    near * 1.2 +
+    shared * 3.5 +
+    swap * 2 +
+    near * 1 +
     samePos * 0.5 +
     (tail ? 0.8 : 0) +
     (ac.length === cc.length ? 1 : 0) -

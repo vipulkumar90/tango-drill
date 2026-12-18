@@ -7,6 +7,7 @@ import {
   hashCode,
   mergeDeck,
   mergeProgress,
+  mergeSnapshot,
   normalizeCode,
   syncNow,
 } from './sync'
@@ -42,6 +43,34 @@ describe('sync lib', () => {
     expect(m.b!.seen).toBe(1)
     expect(m.c!.seen).toBe(3)
     expect(m.d).toBeTruthy()
+  })
+  it('mergeDeck: newer mtime wins; a later deletion removes the word; a later edit beats the deletion', () => {
+    const a1 = { ...w('a'), path: 'N3', mtime: '2' }
+    const a0 = { ...w('a'), path: 'old', mtime: '1' }
+    expect(mergeDeck([a0], [a1])[0]!.path).toBe('N3')
+    expect(mergeDeck([a1], [a0])[0]!.path).toBe('N3')
+    expect(mergeDeck([a0], [w('b')], { a: '3' }).map((x) => x.id)).toEqual(['b'])
+    expect(mergeDeck([a1], [], { a: '1' }).map((x) => x.id)).toEqual(['a'])
+  })
+  it('mergeSnapshot carries tombstones and drops outlived ones', () => {
+    const l = { deck: [], progress: {}, gone: { a: '5' } }
+    const r = { deck: [{ ...w('a'), mtime: '4' }, w('b')], progress: {} }
+    const m = mergeSnapshot(l, r)
+    expect(m.deck.map((x) => x.id)).toEqual(['b'])
+    expect(m.gone).toEqual({ a: '5' })
+    const re = mergeSnapshot(m, { deck: [{ ...w('a'), mtime: '9' }], progress: {} })
+    expect(re.deck.map((x) => x.id).sort()).toEqual(['a', 'b'])
+    expect(re.gone).toBeUndefined()
+  })
+  it('parseSnapshot validates path, tags, mtime and gone', () => {
+    const ok = {
+      deck: [{ ...w('a'), path: 'N3', tags: ['x'], mtime: '1' }],
+      progress: {},
+      gone: { z: '1' },
+    }
+    expect(parseSnapshot(ok)?.gone).toEqual({ z: '1' })
+    expect(parseSnapshot({ ...ok, deck: [{ ...w('a'), tags: [1] }] })).toBeNull()
+    expect(parseSnapshot({ ...ok, gone: { z: 1 } })).toBeNull()
   })
   it('mergeDeck unions by id, local kept', () => {
     expect(mergeDeck([w('a')], [w('a'), w('b')]).map((x) => x.id)).toEqual(['a', 'b'])

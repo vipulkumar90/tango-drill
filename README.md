@@ -21,13 +21,21 @@ Open the Deck tab and paste a table with four columns: kanji, hiragana, English 
 
 To build a deck from a book page, photograph it and send it to ChatGPT with the prompt from the "Copy ChatGPT prompt" button. It asks for a TSV in one code block, one word per line, no header or commentary.
 
+## Chapters, books and tags
+
+Words can be filed as Level > Book > Chapter (for example N3 > Book 1 > Chap 2) plus free tags. When you save a deck, the "File these words into" fields set the place and tags; a CSV with `level,book,chapter,tags` header columns files each word by itself (Export CSV writes those columns). The Library tab shows the tree with a progress bar per chapter. Tick several chapters or tags and press "Drill these"; nothing ticked drills everything. Each node has Edit: move or rename it (moving onto an existing chapter merges), set tags, or delete its words. Words without a place sit in Inbox.
+
 ## How it drills
 
-Each word keeps a streak. Three correct answers in a row turn its furigana off, and a miss brings it back. Question types: kanji to meaning, reading to kanji and meaning, meaning to kanji, kanji to reading. Keys 1 to 4 answer; Enter or Space moves on. English and Japanese UI, light and dark themes.
+Each word keeps a streak. Three correct answers in a row turn its furigana off, and a miss brings it back. Question types: kanji to meaning, reading to kanji and meaning, meaning to kanji, kanji to reading. Wrong options are real look-alike words: same script as the answer (katakana answers get katakana options), sharing a kanji or swapping in a similar-looking one, with similar length and okurigana, each with its own reading. Furigana is drawn only over kanji, never over kana. Keys 1 to 4 answer; Enter or Space moves on. English and Japanese UI, light and dark themes.
 
 ## Sync and backup
 
-Local storage is the source of truth. In Deck, "Create sync code" makes a random secret code (28 base32 characters, 140 bits) on your device. Only its SHA-256 hash is sent to `/api/sync/<hash>` (a Cloudflare Worker with the KV binding `TD_SYNC`); that hash is the key, so keep the code private and saved. Enter the same code on another device to merge: per word the newer answer wins, decks are unioned. Pushes happen 3 s after a change, pulls at start and when the tab becomes visible; offline just retries. Known limit: deleted words do not propagate. Data expires after 400 days without a write. "Download backup" and "Restore from backup" work with no cloud (restore merges, 1 MB cap). The app also asks the browser for persistent storage.
+Local storage is the source of truth. In Deck, "Create sync code" makes a random secret code (28 base32 characters, 140 bits) on your device. Only its SHA-256 hash is sent to `/api/sync/<hash>` (a Cloudflare Worker with the KV binding `TD_SYNC`); that hash is the key, so keep the code private and saved. Enter the same code on another device to merge: per word the newer answer wins, decks are unioned. Pushes happen 3 s after a change, pulls at start and when the tab becomes visible; offline just retries. Deleted words and moves between chapters propagate too (newest change wins). Data expires after 400 days without a write. "Download backup" and "Restore from backup" work with no cloud (restore merges, 1 MB cap). The app also asks the browser for persistent storage.
+
+## Data and credits
+
+Look-alike words come from a bundled, trimmed copy of JMdict (common words, from the scriptin/jmdict-simplified build) and similar kanji computed from KanjiVG stroke components, plus a hand-made list. JMdict is the property of the Electronic Dictionary Research and Development Group, used under CC BY-SA 4.0; KanjiVG is by Ulrich Apel, CC BY-SA 3.0. Rebuild with `node scripts/build-dict.mjs <folder with jmdict-eng-common json and kvg.xml>`. The data (about 440 KB gzipped) loads lazily and is cached for offline use.
 
 ## Tech
 

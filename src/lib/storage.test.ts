@@ -9,6 +9,7 @@ import {
   saveProgress,
   saveQueue,
 } from './storage'
+import { parseDeck } from './parse'
 import { applyAnswer, buildProgress, newState } from './session'
 import type { Word } from './types'
 
@@ -65,7 +66,13 @@ describe('storage', () => {
   })
   it('exportCsv quotes per RFC4180', () => {
     expect(exportCsv([w])).toBe(
-      'kanji,hiragana,english,sentence\r\n猫,ねこ,"cat, kitty","猫が""好き"""',
+      'kanji,hiragana,english,sentence,level,book,chapter,tags\r\n猫,ねこ,"cat, kitty","猫が""好き""",,,,',
     )
+  })
+  it('exportCsv writes path and tags, and import reads them back', () => {
+    const x = { ...w, path: 'N3/Book 1/Unit 2/Chap 3', tags: ['n3', 'food'] }
+    const out = parseDeck(exportCsv([x]))
+    expect(out.errors).toEqual([])
+    expect(out.words[0]).toMatchObject({ path: x.path, tags: x.tags })
   })
 })
