@@ -34,9 +34,16 @@ export interface Node {
   children: Node[]
 }
 
-/** Tree from word paths (no separate folder storage). Inbox is listed last. */
-export function buildTree(deck: Word[]): Node[] {
+/** Fixed JLPT levels, hard-coded on purpose (no adding or renaming levels). */
+export const LEVELS = ['N5', 'N4', 'N3', 'N2', 'N1']
+const levelRank = (p: string) => (LEVELS.includes(p) ? LEVELS.indexOf(p) : LEVELS.length)
+
+/** Tree from word paths (no separate folder storage). Inbox is listed last.
+ *  `levels` also lists N5..N1 when empty and sorts them in that order, before other top nodes. */
+export function buildTree(deck: Word[], levels = false): Node[] {
   const root: Node = { name: '', path: '', own: 0, total: 0, children: [] }
+  if (levels)
+    root.children = LEVELS.map((l) => ({ name: l, path: l, own: 0, total: 0, children: [] }))
   for (const w of deck) {
     let n = root
     let acc = ''
@@ -60,6 +67,10 @@ export function buildTree(deck: Word[]): Node[] {
     ns.forEach((n) => sort(n.children))
   }
   sort(root.children)
+  if (levels)
+    root.children.sort((a, b) =>
+      a.path === INBOX ? 1 : b.path === INBOX ? -1 : levelRank(a.path) - levelRank(b.path),
+    )
   return root.children
 }
 
@@ -114,3 +125,68 @@ export function mastery(deck: Word[], progress: Progress, node: string): number 
   if (!ws.length) return 0
   return ws.filter((w) => progress[w.id] && !progress[w.id]!.furigana).length / ws.length
 }
+
+const segs = (deck: Word[], at: number, under: string) =>
+  [
+    ...new Set(
+      deck
+        .map((w) => (w.path ?? '').split(SEP))
+        .filter((p) => p.length > at && p.slice(0, at).join(SEP) === under)
+        .map((p) => p[at]!),
+    ),
+  ].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }))
+/** Existing books under a level. */
+export const booksUnder = (deck: Word[], level: string) => segs(deck, 1, level)
+/** Existing chapters under level/book. */
+export const chaptersUnder = (deck: Word[], level: string, book: string) =>
+  segs(deck, 2, joinPath(level, book))
+
+/** Sentinel select value for 'Add new book...'. */
+export const NEW_BOOK = '__new__'
+export const NAME_MAX = 40
+export interface DestInput {
+  level: string
+  book: string // an existing book, or NEW_BOOK
+  newBook: string
+  chapter: string
+}
+export type DestError =
+  'level' | 'book' | 'bookSlash' | 'bookLong' | 'chapter' | 'chapterSlash' | 'chapterLong'
+
+/** Trim, collapse spaces; null + reason when empty, containing a slash, or too long. */
+export function checkName(
+  raw: string,
+  kind: 'book' | 'chapter',
+): { name: string } | { error: DestError } {
+  const name = raw.replace(/\s+/g, ' ').trim()
+  if (!name) return { error: kind }
+  if (/[/\\]/.test(name)) return { error: `${kind}Slash` }
+  if (name.length > NAME_MAX) return { error: `${kind}Long` }
+  return { name: name.replace(/^#+/, '').trim() || name }
+}
+
+/** Level > Book > Chapter path from the form. `depth` 2 stops at the book (moving a book).
+ *  A new book that matches an existing one (ignoring case) maps to the existing book. */
+export function buildDest(
+  deck: Word[],
+  d: DestInput,
+  depth: 2 | 3 = 3,
+): { path: string } | { error: DestError } {
+  const level = normPath(d.level)
+  if (!level) return { error: 'level' }
+  let book: string
+  if (d.book === NEW_BOOK) {
+    const r = checkName(d.newBook, 'book')
+    if ('error' in r) return r
+    book = booksUnder(deck, level).find((b) => b.toLowerCase() === r.name.toLowerCase()) ?? r.name
+  } else {
+    book = normPath(d.book)
+    if (!book) return { error: 'book' }
+  }
+  if (depth === 2) return { path: joinPath(level, book) }
+  const c = checkName(d.chapter, 'chapter')
+  if ('error' in c) return c
+  return { path: joinPath(level, book, c.name) }
+}
+
+export const arrow = (path: string) => path.split(SEP).join(' \u203A ')

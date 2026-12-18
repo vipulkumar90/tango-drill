@@ -1,6 +1,6 @@
 # Tango Drill
 
-A Japanese vocabulary quiz that hides furigana word by word as you learn it. No AI API. Your deck and progress live in the browser, with optional cloud sync (a secret code, no account) and file backup.
+A Japanese vocabulary quiz that hides furigana word by word as you learn it. No AI API. Sign in with a PIN; the word library is shared and your progress is your own, kept in the cloud and cached in the browser.
 
 Live: https://tango-drill.career-bloom.workers.dev
 
@@ -15,23 +15,32 @@ npm test         # vitest
 npm run build
 ```
 
-## Feed it a deck
+## Feed it a deck (admins)
 
-Open the Deck tab and paste a table with four columns: kanji, hiragana, English meaning, example sentence. Tabs, commas or pipes work. Rejected rows are listed with the line and reason so you can fix them and check again. Choose replace or add, then save. Export CSV gives your deck back.
+Open the Deck tab and paste a table with four columns: kanji, hiragana, English meaning, example sentence. Tabs, commas or pipes work. Rejected rows are listed with the line and reason so you can fix them and check again. Choose replace or add, then save. Export CSV gives the library back.
 
 To build a deck from a book page, photograph it and send it to ChatGPT with the prompt from the "Copy ChatGPT prompt" button. It asks for a TSV in one code block, one word per line, no header or commentary.
 
-## Chapters, books and tags
+## Level, Book and Chapter
 
-Words can be filed as Level > Book > Chapter (for example N3 > Book 1 > Chap 2) plus free tags. When you save a deck, the "File these words into" fields set the place and tags; a CSV with `level,book,chapter,tags` header columns files each word by itself (Export CSV writes those columns). The Library tab shows the tree with a progress bar per chapter. Tick several chapters or tags and press "Drill these"; nothing ticked drills everything. Each node has Edit: move or rename it (moving onto an existing chapter merges), set tags, or delete its words. Words without a place sit in Inbox.
+Every word is filed as Level > Book > Chapter (for example N3 > Book 1 > Chap 2) plus free tags. When you save words, pick the place with dropdowns: Level (N5 to N1, fixed), then Book (an existing one, or "Add new book"), then Chapter (existing or new). A CSV with `level,book,chapter,tags` header columns files each word by itself (Export CSV writes those columns). The Library tab always shows N5 to N1, even empty levels, with a progress bar per node. Tick levels, books, chapters or tags and press "Drill these"; nothing ticked drills everything. Admins can Edit a node: move or rename it (moving onto an existing chapter merges), set tags, or delete its words. Words without a place sit in Inbox.
 
 ## How it drills
 
 Each word keeps a streak. Three correct answers in a row turn its furigana off, and a miss brings it back. Question types: kanji to meaning, reading to kanji and meaning, meaning to kanji, kanji to reading. Wrong options are real look-alike words: same script as the answer (katakana answers get katakana options), sharing a kanji or swapping in a similar-looking one, with similar length and okurigana, each with its own reading. Furigana is drawn only over kanji, never over kana. Keys 1 to 4 answer; Enter or Space moves on. English and Japanese UI, light and dark themes.
 
-## Sync and backup
+## Accounts, roles and sync
 
-Local storage is the source of truth. In Deck, "Create sync code" makes a random secret code (28 base32 characters, 140 bits) on your device. Only its SHA-256 hash is sent to `/api/sync/<hash>` (a Cloudflare Worker with the KV binding `TD_SYNC`); that hash is the key, so keep the code private and saved. Enter the same code on another device to merge: per word the newer answer wins, decks are unioned. Pushes happen 3 s after a change, pulls at start and when the tab becomes visible; offline just retries. Deleted words and moves between chapters propagate too (newest change wins). Data expires after 400 days without a write. "Download backup" and "Restore from backup" work with no cloud (restore merges, 1 MB cap). The app also asks the browser for persistent storage.
+There is no sign-up. The first admin is created once with a bootstrap token (see `docs/P7-DEPLOY.md`); admins then create users in the Admin tab, and each gets a PIN shown once (an admin can reset a PIN or disable a user, and every sensitive action goes to an audit log).
+
+- **Admin**: everything a user can do, plus the Deck tab (add, edit, move, delete words), the Admin tab (users, PINs, audit log) and backup download/restore.
+- **User**: drills the shared library and sees Library and Words, read-only. No Deck or Admin tab.
+- **Shared library**: one word list for everyone, stored server-side (Cloudflare Worker with D1). Only admins can change it; the Worker enforces roles on every request, the hidden tabs are convenience only.
+- **Per-user progress**: each user's streaks and furigana state sync to their own profile, merged per word (the newer answer wins). Pushes happen a few seconds after a change and when the tab becomes visible.
+- **Offline**: the library and your progress are cached in the browser (`td-lib`, `td-progress-<id>`). If the server cannot be reached (network error, timeout after 6 s, server outage) and you signed in before, the app opens from the cache with an "Offline" badge and retries when the browser goes online or the tab is shown again. An expired or revoked session (401) always returns to the login screen. Drilling offline keeps working; progress syncs later.
+- **Logout** removes your local progress, queue, scope, the cached library and the cached session from the browser.
+
+Admins can download a JSON backup and restore from one (restore merges, 1 MB cap). API contract: `docs/P7-API.md`. Deployment, secrets and recovery: `docs/P7-DEPLOY.md`.
 
 ## Data and credits
 

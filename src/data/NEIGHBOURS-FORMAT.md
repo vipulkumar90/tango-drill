@@ -11,16 +11,17 @@ per word, in dict order (variable length, so build an offset table in one pass a
     u16 big-endian  idx   index into dict.w of the neighbour (hi byte first)
     u8              bits  (low 6 bits used)
 ```
+
 Entries are best first. Bits:
 
-| bit | value | meaning |
-|-----|-------|---------|
-| 0 | 1  | looks: similar surface (same-script; look-alike kanji / shared kanji / kana edit distance) |
-| 1 | 2  | reads: similar reading |
-| 2 | 4  | means: related meaning (JMdict xref/antonym, or same-POS gloss overlap) |
-| 3 | 8  | syn: gloss overlaps the word's own answer. NEVER offer as a wrong option on English-meaning questions; fine for reading/cloze/kanji questions |
-| 4 | 16 | homophone: identical reading. Skip on reading questions; good on meaning questions |
-| 5 | 32 | same surface, other reading |
+| bit | value | meaning                                                                                                                                       |
+| --- | ----- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0   | 1     | looks: similar surface (same-script; look-alike kanji / shared kanji / kana edit distance)                                                    |
+| 1   | 2     | reads: similar reading                                                                                                                        |
+| 2   | 4     | means: related meaning (JMdict xref/antonym, or same-POS gloss overlap)                                                                       |
+| 3   | 8     | syn: gloss overlaps the word's own answer. NEVER offer as a wrong option on English-meaning questions; fine for reading/cloze/kanji questions |
+| 4   | 16    | homophone: identical reading. Skip on reading questions; good on meaning questions                                                            |
+| 5   | 32    | same surface, other reading                                                                                                                   |
 
 At least one of bits 0-2 is always set. Companion: `neighbours.meta.json` (wordCount, bit layout, sources, build date).
 Decode: `idx = (b[o]<<8)|b[o+1]; bits = b[o+2]`.

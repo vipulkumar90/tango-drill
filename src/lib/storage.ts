@@ -12,6 +12,53 @@ const K = {
   lang: 'td-lang',
 } as const
 
+/** Per-user suffix for progress, queue and scope so two people on one browser never mix data. */
+let uid = ''
+export const setStorageUser = (id: string | null) => void (uid = id ? `-${id}` : '')
+const kp = (k: 'progress' | 'queue' | 'scope') => K[k] + uid
+/** Removes every per-user key of this user plus the cached library (called on logout). */
+export function clearUserData(id: string): void {
+  try {
+    for (const k of ['progress', 'queue', 'scope'] as const)
+      localStorage.removeItem(`${K[k]}-${id}`)
+    localStorage.removeItem(LIB_KEY)
+    localStorage.removeItem(SESSION_KEY)
+    for (const k of ['td-dest-level', 'td-dest-book']) localStorage.removeItem(k) // last-used picker values
+  } catch {
+    /* ignore */
+  }
+}
+/** Pre-account progress lives under the bare key; migration reads it with loadProgress() before a user is set. */
+export const clearLegacyProgress = () => void localStorage.removeItem(K.progress)
+const LIB_KEY = 'td-lib'
+const SESSION_KEY = 'td-session'
+/** Last confirmed {id,name,role}: only decides which UI to show while offline; the Worker enforces everything. */
+export function loadSession(): { id: string; name: string; role: 'admin' | 'user' } | null {
+  const v = read(SESSION_KEY)
+  return isObj(v) && str(v.id) && str(v.name) && (v.role === 'admin' || v.role === 'user')
+    ? { id: v.id as string, name: v.name as string, role: v.role }
+    : null
+}
+export const saveSession = (m: { id: string; name: string; role: string }) =>
+  write(SESSION_KEY, { id: m.id, name: m.name, role: m.role })
+export function clearSessionCache(): void {
+  try {
+    localStorage.removeItem(SESSION_KEY)
+  } catch {
+    /* ignore */
+  }
+}
+export interface LibCache {
+  version: number
+  words: Word[]
+}
+export function loadLib(): LibCache {
+  const v = read(LIB_KEY)
+  if (!isObj(v) || !num(v.version) || !Array.isArray(v.words)) return { version: 0, words: [] }
+  return { version: v.version as number, words: v.words as Word[] }
+}
+export const saveLib = (c: LibCache) => write(LIB_KEY, c)
+
 function read(key: string): unknown {
   try {
     const s = localStorage.getItem(key)
@@ -63,15 +110,15 @@ export function saveGone(g: Record<string, string>): boolean {
 
 /** Chapters ticked for drilling; empty = whole deck. */
 export function loadScope(): string[] {
-  const v = read(K.scope)
+  const v = read(kp('scope'))
   return Array.isArray(v) ? v.filter(str) : []
 }
 export function saveScope(s: string[]): boolean {
-  return write(K.scope, s)
+  return write(kp('scope'), s)
 }
 
 export function loadProgress(): Progress {
-  const v = read(K.progress)
+  const v = read(kp('progress'))
   const out: Progress = {}
   if (!isObj(v)) return out
   for (const [id, s] of Object.entries(v)) {
@@ -97,18 +144,18 @@ export function loadProgress(): Progress {
   return out
 }
 export function saveProgress(p: Progress): boolean {
-  return write(K.progress, p)
+  return write(kp('progress'), p)
 }
 
 export function loadQueue(): Queue {
-  const v = read(K.queue)
+  const v = read(kp('queue'))
   if (isObj(v) && Array.isArray(v.order) && v.order.every(str) && num(v.round) && num(v.unlocked)) {
     return { order: v.order as string[], round: v.round as number, unlocked: v.unlocked as number }
   }
   return emptyQueue()
 }
 export function saveQueue(q: Queue): boolean {
-  return write(K.queue, q)
+  return write(kp('queue'), q)
 }
 
 export function loadPref(name: 'theme' | 'lang'): string | null {
@@ -129,8 +176,8 @@ export function savePref(name: 'theme' | 'lang', v: string): boolean {
 
 export function resetProgress(): void {
   try {
-    localStorage.removeItem(K.progress)
-    localStorage.removeItem(K.queue)
+    localStorage.removeItem(kp('progress'))
+    localStorage.removeItem(kp('queue'))
   } catch {
     /* ignore */
   }

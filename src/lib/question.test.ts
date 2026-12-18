@@ -155,3 +155,21 @@ describe('buildQuestion', () => {
     }
   })
 })
+
+describe('kind C for kana-only answers', () => {
+  it('tops up with same-script made-up words, never the answer or duplicates', () => {
+    for (const [k, re] of [
+      ['しわ', /^[ぁ-ゖー]+$/],
+      ['ラーメン', /^[ァ-ヶー]+$/],
+    ] as const)
+      for (const f of [true, false])
+        for (let s = 1; s <= 15; s++) {
+          const w: Word = { id: 'k', kanji: k, reading: k, meaning: 'x', sentence: '' }
+          const q = buildQuestion(w, [w], 'C', f, seeded(s))
+          const ks = q.options.map((o) => o.kanji!)
+          expect(new Set(ks).size).toBe(4)
+          expect(ks.every((x) => re.test(x))).toBe(true)
+          expect(q.options.filter((o) => o.correct).map((o) => o.kanji)).toEqual([k])
+        }
+  })
+})

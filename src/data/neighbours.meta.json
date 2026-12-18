@@ -1,24 +1,24 @@
 {
- "formatVersion": 1,
- "magic": "TDN1",
- "wordCount": 22517,
- "inScopeWords": 22070,
- "topPerWord": 8,
- "layout": "header 4B \"TDN1\" + u32le wordCount; per word u8 count + count*(u16be idx, u8 bits); word order = dict.json w",
- "bits": {
-  "looks": 1,
-  "reads": 2,
-  "means": 4,
-  "syn": 8,
-  "homophone": 16,
-  "sameSurfaceOtherReading": 32
- },
- "buildDate": "2026-12-18",
- "binBytes": 479944,
- "binGzKB": 359.6,
- "sources": [
-  "JMdict common 3.6.2 (EDRDG, CC BY-SA 4.0)",
-  "KANJIDIC2 3.6.2 (EDRDG, CC BY-SA 4.0)",
-  "scripts/data/kanji-E.json from KanjiVG (CC BY-SA 3.0), KRADFILE (EDRDG), kanjium (CC BY-SA 4.0), KANJIDIC2"
- ]
+  "formatVersion": 1,
+  "magic": "TDN1",
+  "wordCount": 22517,
+  "inScopeWords": 22070,
+  "topPerWord": 8,
+  "layout": "header 4B \"TDN1\" + u32le wordCount; per word u8 count + count*(u16be idx, u8 bits); word order = dict.json w",
+  "bits": {
+    "looks": 1,
+    "reads": 2,
+    "means": 4,
+    "syn": 8,
+    "homophone": 16,
+    "sameSurfaceOtherReading": 32
+  },
+  "buildDate": "2026-12-18",
+  "binBytes": 479944,
+  "binGzKB": 359.6,
+  "sources": [
+    "JMdict common 3.6.2 (EDRDG, CC BY-SA 4.0)",
+    "KANJIDIC2 3.6.2 (EDRDG, CC BY-SA 4.0)",
+    "scripts/data/kanji-E.json from KanjiVG (CC BY-SA 3.0), KRADFILE (EDRDG), kanjium (CC BY-SA 4.0), KANJIDIC2"
+  ]
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { englishDistractors, kanjiDistractors, readingDistractors } from './index'
+import { englishDistractors, kanjiDistractors, madeUpKana, readingDistractors } from './index'
 import { LOOKALIKE_GROUPS } from './lookalike'
 
 const seeded = (seed: number) => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32
@@ -130,5 +130,45 @@ d2('gloss overlap guard', () => {
   i2('cleanGloss drops repeated parts', () => {
     e2(cleanGloss('chimera; chimera')).toBe('chimera')
     e2(cleanGloss('a; b; A')).toBe('a; b')
+  })
+})
+
+describe('madeUpKana', () => {
+  const words = [
+    'しわ',
+    'クリーム',
+    'ラーメン',
+    'すし',
+    'ありがとう',
+    'きっぷ',
+    'ケーキ',
+    'コーヒー',
+  ]
+  it('same script, close length, never the answer, no duplicates, no impossible kana', () => {
+    for (const w of words)
+      for (let s = 1; s < 15; s++) {
+        const r = madeUpKana(w, 6, seeded(s))
+        expect(r.length).toBeGreaterThanOrEqual(3)
+        expect(new Set(r).size).toBe(r.length)
+        const kata = /^[ァ-ヶー]+$/.test(w)
+        for (const x of r) {
+          expect(x).not.toBe(w)
+          expect(x).toMatch(kata ? /^[ァ-ヶー]+$/ : hira)
+          expect(Math.abs(x.length - w.length)).toBeLessThanOrEqual(1)
+          expect(x).not.toMatch(
+            /^[んンゃゅょャュョっッー]|[っッ][あ-おア-オんンー]|[んン]{2}|[っッ]$/,
+          )
+        }
+      }
+  })
+  it('しわ offers plausible neighbours and honours reject', () => {
+    const all = madeUpKana('しわ', 60, seeded(1))
+    expect(all).toEqual(expect.arrayContaining(['じわ', 'しあ', 'しいわ']))
+    expect(madeUpKana('しわ', 60, seeded(1), (x) => x === 'じわ')).not.toContain('じわ')
+  })
+  it('keeps the long vowel mark in katakana and is deterministic', () => {
+    expect(madeUpKana('ラーメン', 60, seeded(1)).some((x) => x.includes('ー'))).toBe(true)
+    expect(madeUpKana('すし', 4, seeded(3))).toEqual(madeUpKana('すし', 4, seeded(3)))
+    expect(madeUpKana('学校', 4, seeded(3))).toEqual([])
   })
 })

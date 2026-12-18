@@ -2,3 +2,4 @@
 export { readingDistractors } from './reading'
 export { kanjiDistractors } from './kanji'
 export { englishDistractors } from './english'
+export { madeUpKana } from './madeup'

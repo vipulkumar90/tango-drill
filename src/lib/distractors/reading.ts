@@ -47,7 +47,7 @@ const groupMap = (gs: string[]) => {
 const voiceMap = groupMap(VOICE)
 const simMap = groupMap(SIMILAR)
 const base = (c: string) => VOICE.find((g) => g.includes(c))?.[0] ?? c
-function vowel(c: string): string | undefined {
+export function vowel(c: string): string | undefined {
   const b = base(c)
   if (SMALL[c]) return 'aiueo'['やゆよ'.indexOf(SMALL[c]) * 2]
   for (const r of ROWS) {
@@ -65,7 +65,7 @@ const isValid = (s: string) =>
   ![...s].some((c, i) => SMALL[c] && !I_COL.has(s[i - 1] ?? ''))
 
 /** Rule-based variants with a cost (lower = more confusable). */
-function variants(s: string): Map<string, number> {
+export function variants(s: string): Map<string, number> {
   const out = new Map<string, number>()
   const chars = [...s]
   const put = (arr: string[], cost: number) => {

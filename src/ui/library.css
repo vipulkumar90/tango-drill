@@ -21,12 +21,16 @@
   align-items: center;
   gap: var(--s3);
   min-height: 44px;
-  flex: 1 1 10rem;
+  flex: 1 1 0; /* basis 0 so the count and progress bar stay on the label's line */
+  min-width: 0;
   cursor: pointer;
   font-weight: 700;
 }
 .lib-pick {
   min-width: 44px;
+}
+.lib-bar {
+  flex: none;
 }
 .lib-pick input {
   width: 22px;
@@ -145,4 +149,23 @@
   .credits {
     padding-bottom: calc(52px + env(safe-area-inset-bottom) + var(--s4));
   }
+}
+.dest-pick {
+  display: grid;
+  gap: var(--s2);
+  width: 100%;
+}
+.dest-pick select.lib-input {
+  appearance: auto;
+}
+.dest-err:empty {
+  display: none;
+}
+.lib-static {
+  cursor: default;
+}
+.save-dest {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }

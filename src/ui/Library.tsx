@@ -2,20 +2,26 @@ import { useEffect, useMemo, useState } from 'react'
 import type { Progress, Word } from '../lib/types'
 import {
   allTags,
+  arrow,
+  buildDest,
   buildTree,
   cleanTags,
+  type DestError,
+  type DestInput,
+  pathDepth,
+  SEP,
   deleteNode,
   INBOX,
   inScope,
   mastery,
   moveTooDeep,
   movePath,
-  normPath,
   setTags,
   topScope,
   within,
   type Node,
 } from '../lib/tree'
+import { DestPicker } from './DestPicker'
 import { useT, type TFn } from './i18n'
 import './library.css'
 
@@ -26,6 +32,8 @@ interface Props {
   onScope: (s: string[]) => void
   onChange: (next: Word[]) => void
   onStart: () => void
+  /** Normal users: tick and drill only; no create, rename, move, delete or tag editing. */
+  readOnly?: boolean
 }
 
 const stamp = () => new Date().toISOString()
@@ -40,7 +48,14 @@ function EditPanel({
   onChange: (w: Word[]) => void
 }) {
   const t = useT()
-  const [to, setTo] = useState(n.path)
+  const isLevel = n.path !== INBOX && pathDepth(n.path) === 1 // fixed list: not movable
+  const depth = n.path === INBOX ? 3 : pathDepth(n.path) === 2 ? 2 : 3
+  const [dest, setDest] = useState<DestInput>(() => {
+    const p = n.path === INBOX ? [] : n.path.split(SEP)
+    return { level: p[0] ?? '', book: p[1] ?? '', newBook: '', chapter: p[2] ?? '' }
+  })
+  const [err, setErr] = useState<DestError | null>(null)
+  const target = buildDest(deck, dest, depth as 2 | 3)
   const [tags, setTagStr] = useState(() =>
     cleanTags(
       deck.filter((w) => within(w.path || INBOX, n.path)).flatMap((w) => w.tags ?? []),
@@ -58,30 +73,35 @@ function EditPanel({
   }, [sure])
   return (
     <div className="lib-edit-body">
-      <label className="field">
-        <span>{t('lib.moveLabel')}</span>
-        <input
-          className="lib-input"
-          value={to}
-          onChange={(e) => {
-            setTo(e.target.value)
-            setDeep(false)
-          }}
-        />
-      </label>
-      <p className="muted small">{t('lib.moveHint')}</p>
-      <button
-        className="btn"
-        disabled={!normPath(to) || normPath(to) === n.path}
-        onClick={() => {
-          const dest = normPath(to)
-          if (moveTooDeep(deck, n.path, dest)) return setDeep(true)
-          onChange(movePath(deck, n.path, dest, stamp()))
-          ok()
-        }}
-      >
-        {t('lib.move')}
-      </button>
+      {!isLevel && (
+        <>
+          <DestPicker
+            deck={deck}
+            value={dest}
+            depth={depth as 2 | 3}
+            error={err}
+            onChange={(v) => {
+              setDest(v)
+              setErr(null)
+              setDeep(false)
+              setDone(false)
+            }}
+          />
+          <p className="muted small">{t('lib.moveHint')}</p>
+          <button
+            className="btn"
+            disabled={'path' in target && target.path === n.path}
+            onClick={() => {
+              if ('error' in target) return setErr(target.error)
+              if (moveTooDeep(deck, n.path, target.path)) return setDeep(true)
+              onChange(movePath(deck, n.path, target.path, stamp()))
+              ok()
+            }}
+          >
+            {'path' in target ? t('dest.moveTo', { path: arrow(target.path) }) : t('lib.move')}
+          </button>
+        </>
+      )}
       <label className="field">
         <span>{t('lib.tagsLabel')}</span>
         <input className="lib-input" value={tags} onChange={(e) => setTagStr(e.target.value)} />
@@ -114,25 +134,31 @@ function NodeRow(props: {
   deck: Word[]
   progress: Progress
   scope: string[]
-  toggle: (k: string) => void
+  toggle?: (k: string) => void
   onChange: (w: Word[]) => void
+  readOnly?: boolean
   t: TFn
 }) {
-  const { n, deck, progress, scope, toggle, onChange, t } = props
-  const covered = scope.some((s) => !s.startsWith('#') && s !== n.path && within(n.path, s))
+  const { n, deck, progress, scope, toggle, onChange, readOnly, t } = props
+  const covered =
+    !!toggle && scope.some((s) => !s.startsWith('#') && s !== n.path && within(n.path, s))
   const pct = Math.round(mastery(deck, progress, n.path) * 100)
   return (
     <li>
       <div className="lib-row">
-        <label className="lib-pick">
-          <input
-            type="checkbox"
-            checked={covered || scope.includes(n.path)}
-            disabled={covered}
-            onChange={() => toggle(n.path)}
-          />
-          <span className="lib-name">{n.path === INBOX ? t('lib.inbox') : n.name}</span>
-        </label>
+        {toggle ? (
+          <label className="lib-pick">
+            <input
+              type="checkbox"
+              checked={covered || scope.includes(n.path)}
+              disabled={covered}
+              onChange={() => toggle(n.path)}
+            />
+            <span className="lib-name">{n.path === INBOX ? t('lib.inbox') : n.name}</span>
+          </label>
+        ) : (
+          <span className="lib-pick lib-static">{n.path === INBOX ? t('lib.inbox') : n.name}</span>
+        )}
         <span className="muted small">{t('lib.words', { n: n.total })}</span>
         <span
           className="lib-bar"
@@ -142,10 +168,12 @@ function NodeRow(props: {
         >
           <i style={{ width: pct + '%' }} />
         </span>
-        <details className="lib-edit">
-          <summary>{t('lib.edit')}</summary>
-          <EditPanel n={n} deck={deck} onChange={onChange} />
-        </details>
+        {!readOnly && n.total > 0 && (
+          <details className="lib-edit">
+            <summary>{t('lib.edit')}</summary>
+            <EditPanel n={n} deck={deck} onChange={onChange} />
+          </details>
+        )}
       </div>
       {n.children.length > 0 && (
         <ul className="lib-tree">
@@ -158,9 +186,39 @@ function NodeRow(props: {
   )
 }
 
-export function Library({ deck, progress, scope, onScope, onChange, onStart }: Props) {
+/** The Level > Book > Chapter tree. Without `toggle` it is a plain overview (no ticking). */
+export function DeckTree(p: {
+  deck: Word[]
+  progress: Progress
+  scope?: string[]
+  toggle?: (k: string) => void
+  onChange: (w: Word[]) => void
+  readOnly?: boolean
+  levels?: boolean
+}) {
   const t = useT()
-  const tree = useMemo(() => buildTree(deck), [deck])
+  const tree = useMemo(() => buildTree(p.deck, p.levels), [p.deck, p.levels])
+  return (
+    <ul className="lib-tree lib-root">
+      {tree.map((n) => (
+        <NodeRow
+          key={n.path}
+          n={n}
+          deck={p.deck}
+          progress={p.progress}
+          scope={p.scope ?? []}
+          toggle={p.toggle}
+          onChange={p.onChange}
+          readOnly={p.readOnly}
+          t={t}
+        />
+      ))}
+    </ul>
+  )
+}
+
+export function Library({ deck, progress, scope, onScope, onChange, onStart, readOnly }: Props) {
+  const t = useT()
   const tags = useMemo(() => allTags(deck), [deck])
   const ticked = useMemo(() => topScope(scope).length, [scope])
   const count = useMemo(() => deck.filter((w) => inScope(w, scope)).length, [deck, scope])
@@ -191,20 +249,15 @@ export function Library({ deck, progress, scope, onScope, onChange, onStart }: P
           ))}
         </div>
       )}
-      <ul className="lib-tree lib-root">
-        {tree.map((n) => (
-          <NodeRow
-            key={n.path}
-            n={n}
-            deck={deck}
-            progress={progress}
-            scope={scope}
-            toggle={toggle}
-            onChange={onChange}
-            t={t}
-          />
-        ))}
-      </ul>
+      <DeckTree
+        deck={deck}
+        progress={progress}
+        scope={scope}
+        toggle={toggle}
+        onChange={onChange}
+        readOnly={readOnly}
+        levels
+      />
       <p role="status" className="verdict">
         {scope.length
           ? t('lib.scopeSome', { n: count, c: ticked })

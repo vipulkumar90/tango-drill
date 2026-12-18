@@ -1,29 +1,195 @@
-import { describe, expect, it } from 'vitest'
-import { createRoot } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
-import { App } from './App'
+import { App, Main, navFor } from './App'
+import { AdminOnly } from './Admin'
+import { Login } from './Login'
+import { ApiError } from '../lib/api'
 import { SAMPLE_DECK } from '../data/sample'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 globalThis.matchMedia ??= (() => ({ matches: false })) as unknown as typeof matchMedia
 
-describe('App smoke', () => {
-  it('shows the deck screen when empty, and a question when a deck exists', async () => {
-    localStorage.clear()
-    const el = document.createElement('div')
-    const root = createRoot(el)
-    await act(async () => root.render(<App />))
-    expect(el.textContent).toContain('Build your deck')
-    await act(async () => root.unmount())
+const json = (status: number, body?: unknown) =>
+  new Response(body === undefined ? null : JSON.stringify(body), { status })
+/** Routes by path; `me` null = signed out. */
+function server(me: { id: string; name: string; role: string } | null, words = SAMPLE_DECK) {
+  const calls: string[] = []
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string, init?: RequestInit) => {
+      calls.push(`${init?.method ?? 'GET'} ${url}`)
+      if (url === '/api/me') return me ? json(200, me) : json(401)
+      if (url === '/api/auth/login') return json(200, { id: 'u1', name: 'Kid', role: 'user' })
+      if (url === '/api/auth/logout') return json(204)
+      if (url === '/api/library') return json(200, { version: 1, words })
+      if (url === '/api/progress') return json(200, { progress: {} })
+      return json(404)
+    }),
+  )
+  return calls
+}
+const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 30))))
+let root: Root | undefined
+let el: HTMLDivElement
+const mount = async (node: React.ReactNode) => {
+  el = document.createElement('div')
+  root = createRoot(el)
+  await act(async () => root!.render(node))
+  await settle()
+}
+beforeEach(() => localStorage.clear())
+afterEach(async () => {
+  await act(async () => root?.unmount())
+  root = undefined
+  vi.unstubAllGlobals()
+})
+const tabs = () => [...el.querySelectorAll('.tab')].map((b) => b.textContent)
 
-    localStorage.setItem('td-deck', JSON.stringify(SAMPLE_DECK))
-    const el2 = document.createElement('div')
-    const root2 = createRoot(el2)
-    await act(async () => root2.render(<App />))
-    // Drill waits for the lazy look-alike dictionary: poll, letting React flush between tries
-    for (let i = 0; i < 100 && !el2.querySelector('[role=radio]'); i++)
+describe('auth UI', () => {
+  it('shows the login screen when /api/me is 401, with no secret in storage after a failed try', async () => {
+    server(null)
+    await mount(<App />)
+    expect(el.querySelector('input[name=pin]')).not.toBeNull()
+    expect(el.querySelector('.tab')).toBeNull()
+  })
+
+  it('login: wrong PIN gives a generic message, lockout gives minutes, PIN is never stored', async () => {
+    const submit = vi
+      .fn()
+      .mockRejectedValueOnce(new ApiError(401))
+      .mockRejectedValueOnce(new ApiError(429, 600))
+    await mount(<Login onSubmit={submit} />)
+    const input = el.querySelector('input')!
+    const form = el.querySelector('form')!
+    const type = async (v: string) => {
+      await act(async () => {
+        const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!
+        set.call(input, v)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+      await act(
+        async () =>
+          void form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+      )
+    }
+    await type('ABCDE-FGHJK')
+    expect(submit).toHaveBeenCalledWith('ABCDE-FGHJK')
+    expect(el.querySelector('[role=alert]')!.textContent).toBe('That PIN is not right.')
+    expect(input.value).toBe('')
+    await type('ZZZZZ-ZZZZZ')
+    expect(el.querySelector('[role=alert]')!.textContent).toContain('10 minutes')
+    expect(JSON.stringify({ ...localStorage })).not.toContain('ZZZZZ')
+  })
+
+  it('a user sees no Deck or Admin tab; forcing the screen state shows nothing of them', async () => {
+    expect(navFor('user')).toEqual(['drill', 'library', 'words'])
+    server({ id: 'u1', name: 'Kid', role: 'user' })
+    await mount(
+      <Main me={{ id: 'u1', name: 'Kid', role: 'user' }} signOut={async () => {}} initial="deck" />,
+    )
+    expect(tabs().join()).not.toMatch(/Deck|Admin/)
+    expect(el.textContent).not.toContain('Build your deck')
+    await act(async () => root!.unmount())
+    await mount(
+      <Main
+        me={{ id: 'u1', name: 'Kid', role: 'user' }}
+        signOut={async () => {}}
+        initial="admin"
+      />,
+    )
+    expect(el.textContent).not.toContain('Create user')
+  })
+
+  it('AdminOnly renders nothing for a user', async () => {
+    await mount(
+      <AdminOnly role="user">
+        <p>secret</p>
+      </AdminOnly>,
+    )
+    expect(el.textContent).toBe('')
+  })
+
+  it('an admin gets Deck and Admin tabs plus name and role badge; a signed-in user sees a question', async () => {
+    server({ id: 'a1', name: 'Boss', role: 'admin' })
+    await mount(<App />)
+    expect(tabs()).toEqual(['Drill', 'Library', 'Words', 'Deck', 'Admin'])
+    expect(el.querySelector('.who')!.textContent).toContain('Boss')
+    await act(async () => root!.unmount())
+    server({ id: 'u1', name: 'Kid', role: 'user' })
+    await mount(<App />)
+    for (let i = 0; i < 100 && !el.querySelector('[role=radio]'); i++)
       await act(async () => void (await new Promise((r) => setTimeout(r, 100))))
-    expect(el2.querySelectorAll('[role=radio]').length).toBe(4)
-    await act(async () => root2.unmount())
+    expect(el.querySelectorAll('[role=radio]').length).toBe(4)
+    expect(tabs().length).toBe(3)
   }, 20000)
+
+  it('logout calls the server, returns to login and clears the user caches', async () => {
+    const calls = server({ id: 'u1', name: 'Kid', role: 'user' })
+    await mount(<App />)
+    expect(localStorage.getItem('td-lib')).not.toBeNull()
+    const out = [...el.querySelectorAll('.tool')].find((b) => b.textContent === 'Log out')!
+    await act(async () => out.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    await settle()
+    expect(calls).toContain('POST /api/auth/logout')
+    expect(el.querySelector('input[name=pin]')).not.toBeNull()
+    expect(localStorage.getItem('td-lib')).toBeNull()
+    expect(localStorage.getItem('td-progress-u1')).toBeNull()
+  })
+
+  it('logout also removes td-session', async () => {
+    server({ id: 'u1', name: 'Kid', role: 'user' })
+    await mount(<App />)
+    expect(JSON.parse(localStorage.getItem('td-session')!)).toEqual({
+      id: 'u1',
+      name: 'Kid',
+      role: 'user',
+    })
+    const out = [...el.querySelectorAll('.tool')].find((b) => b.textContent === 'Log out')!
+    await act(async () => out.dispatchEvent(new MouseEvent('click', { bubbles: true })))
+    await settle()
+    expect(localStorage.getItem('td-session')).toBeNull()
+  })
+
+  it('network error with a cached session starts offline from the cached library; 401 goes to login and drops the cache', async () => {
+    localStorage.setItem('td-session', JSON.stringify({ id: 'u1', name: 'Kid', role: 'user' }))
+    localStorage.setItem('td-lib', JSON.stringify({ version: 3, words: SAMPLE_DECK }))
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => {
+        throw new TypeError('offline')
+      }),
+    )
+    await mount(<App />)
+    expect(el.querySelector('.badge.offline')?.textContent).toBe('Offline')
+    expect(tabs().length).toBe(3)
+    expect(el.querySelector('input[name=pin]')).toBeNull()
+    await act(async () => root!.unmount())
+
+    server(null) // /api/me answers 401
+    await mount(<App />)
+    expect(el.querySelector('input[name=pin]')).not.toBeNull()
+    expect(localStorage.getItem('td-session')).toBeNull()
+  })
+
+  it('no cache and a network error shows login; back online the app leaves offline mode', async () => {
+    localStorage.setItem('td-session', JSON.stringify({ id: 'u1', name: 'Kid', role: 'user' }))
+    let up = false
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (!up) throw new TypeError('offline')
+        if (url === '/api/me') return json(200, { id: 'u1', name: 'Kid', role: 'user' })
+        if (url === '/api/library') return json(200, { version: 1, words: SAMPLE_DECK })
+        return json(200, { progress: {} })
+      }),
+    )
+    await mount(<App />)
+    expect(el.querySelector('.badge.offline')).not.toBeNull()
+    up = true
+    await act(async () => void window.dispatchEvent(new Event('online')))
+    await settle()
+    expect(el.querySelector('.badge.offline')).toBeNull()
+    expect(tabs().length).toBe(3)
+  })
 })

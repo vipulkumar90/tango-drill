@@ -9,5 +9,12 @@
     "not_found_handling": "single-page-application",
     "run_worker_first": ["/api/*"]
   },
-  "kv_namespaces": [{ "binding": "TD_SYNC", "id": "1131647cca894ef59d57379adfbb4aa0" }]
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tango-drill",
+      "database_id": "REPLACE_ME",
+      "migrations_dir": "migrations"
+    }
+  ]
 }

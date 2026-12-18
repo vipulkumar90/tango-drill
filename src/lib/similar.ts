@@ -36,22 +36,32 @@ let byScript: Record<Script, DictWord[]> = { kanji: [], kata: [], hira: [] }
 let nb: Neighbours | null = null
 let byKey = new Map<string, number>() // kanji|reading -> dict index
 let byKanjiIdx = new Map<string, number[]>()
+let byReading = new Map<string, number[]>()
 
 export function setDict(d: Dict | null) {
   dict = d
   nb = null
   byKey = new Map()
   byKanjiIdx = new Map()
+  byReading = new Map()
   byKanji = new Map()
   byScript = { kanji: [], kata: [], hira: [] }
   d?.words.forEach((w, i) => {
     byKey.set(w.kanji + '|' + w.reading, i)
     byKanjiIdx.set(w.kanji, [...(byKanjiIdx.get(w.kanji) ?? []), i])
+    byReading.set(w.reading, [...(byReading.get(w.reading) ?? []), i])
   })
   for (const w of d?.words ?? []) {
     byScript[scriptOf(w.kanji)].push(w)
     for (const c of new Set(w.kanji)) if (isKanji(c)) byKanji.set(c, [...(byKanji.get(c) ?? []), w])
   }
+}
+/** True when `s` is a real dictionary word (by surface or reading) whose gloss means the same as `meaning`. */
+export function isSameSense(s: string, meaning: string): boolean {
+  return [...(byKanjiIdx.get(s) ?? []), ...(byReading.get(s) ?? [])].some((i) => {
+    const g = dict?.words[i]?.gloss
+    return !!g && (g === meaning || glossOverlap(meaning, g))
+  })
 }
 export const hasDict = () => dict !== null
 /** Attach the precomputed neighbour table (rows follow dict word order). */

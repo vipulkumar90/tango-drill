@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { loadDict } from '../lib/similar'
+import * as api from '../lib/api'
+import { canOfferMigration, clearSession, initUser } from '../lib/account'
 import type { Progress, Word } from '../lib/types'
-import type { Snapshot } from '../lib/backup'
 import { buildProgress, emptyQueue } from '../lib/session'
 import {
   loadDeck,
-  loadGone,
+  loadLib,
   loadProgress,
   loadScope,
   resetProgress,
-  saveDeck,
-  saveGone,
+  saveLib,
   saveProgress,
   saveQueue,
   saveScope,
@@ -20,24 +20,67 @@ import { Deck } from './Deck'
 import { Drill } from './Drill'
 import { Words } from './Words'
 import { Library } from './Library'
-import { Sync } from './Sync'
-import { useSync } from './useSync'
+import { Admin, AdminOnly } from './Admin'
+import { Login } from './Login'
+import { useAccount } from './useAccount'
+import { useProgressSync } from './useProgressSync'
 import { useT } from './i18n'
 import { useLang, useTheme } from './prefs'
+import './account.css'
 
-type Screen = 'drill' | 'library' | 'words' | 'deck'
-const NAV: Screen[] = ['drill', 'library', 'words', 'deck']
+export type Screen = 'drill' | 'library' | 'words' | 'deck' | 'admin'
+/** Tabs offered per role. UI convenience only: the Worker enforces roles on every request. */
+export const navFor = (role: api.Role): Screen[] =>
+  role === 'admin' ? ['drill', 'library', 'words', 'deck', 'admin'] : ['drill', 'library', 'words']
+
+// Library gets `readOnly` from another agent; typed optional here so this compiles before and after it lands
+const LibraryView = Library as unknown as ComponentType<
+  React.ComponentProps<typeof Library> & { readOnly?: boolean }
+>
 
 export function App() {
   const t = useT()
+  const { session, signIn, signOut } = useAccount()
+  if (session.state === 'loading')
+    return (
+      <p className="login muted" role="status">
+        {t('acct.loading')}
+      </p>
+    )
+  if (session.state === 'out') return <Login onSubmit={signIn} />
+  return <Main key={session.me.id} me={session.me} offline={session.offline} signOut={signOut} />
+}
+
+export function Main({
+  me,
+  offline,
+  signOut,
+  initial,
+}: {
+  me: api.Me
+  offline?: boolean
+  signOut: () => Promise<void>
+  initial?: Screen
+}) {
+  const t = useT()
+  const role = me.role
   const [lang, setLang] = useLang()
   const [theme, setTheme] = useTheme()
-  const [deck, setDeckRaw] = useState<Word[]>(loadDeck)
+  const [lib] = useState(() => {
+    initUser(me) // points storage at this user before anything is read
+    return loadLib()
+  })
+  const [deck, setDeckRaw] = useState<Word[]>(lib.words)
+  const version = useRef(lib.version)
+  const [libLoaded, setLibLoaded] = useState(false)
+  const [libErr, setLibErr] = useState('')
   const [progress, setProgress] = useState<Progress>(() =>
-    buildProgress(loadDeck(), loadProgress(), new Date().toISOString()),
+    buildProgress(lib.words, loadProgress(), new Date().toISOString()),
   )
-  const [screen, setScreen] = useState<Screen>(() => (loadDeck().length ? 'drill' : 'deck'))
+  const [screen, setScreen] = useState<Screen>(initial ?? 'drill')
   const [epoch, setEpoch] = useState(0) // remounts Drill after deck/progress changes
+  const [legacy] = useState(() => (role === 'admin' ? loadDeck() : []))
+  const [migrateNo, setMigrateNo] = useState(false)
 
   // the look-alike dictionary loads lazily; Drill waits for it (or its failure) so no question is built without it
   const [dictReady, setDictReady] = useState(false)
@@ -46,36 +89,73 @@ export function App() {
       .catch(() => {})
       .finally(() => setDictReady(true))
   }, [])
-  const [gone, setGone] = useState<Record<string, string>>(loadGone)
   const [scope, setScope] = useState<string[]>(loadScope)
 
-  /** Every deck change goes through here: tombstones for removed words, progress rebuilt, scope pruned. */
-  const commit = (next: Word[]) => {
-    const now = new Date().toISOString()
-    const ids = new Set(next.map((w) => w.id))
-    const g = { ...gone }
-    for (const w of deck) if (!ids.has(w.id)) g[w.id] = now
-    for (const id of ids) delete g[id]
-    const p = buildProgress(next, progress, now)
-    const sc = scope.filter((e) => next.some((w) => inScope(w, [e])))
-    saveDeck(next)
-    saveGone(g)
-    saveProgress(p)
-    setGone(g)
-    setDeckRaw(next)
-    setProgress(p)
-    if (sc.length !== scope.length) changeScope(sc)
-    else setEpoch((e) => e + 1)
-  }
-  const setDeck = (w: Word[]) => {
-    commit(w)
-    setScreen('drill')
-  }
+  const nav = navFor(role)
+  const shown: Screen = nav.includes(screen) ? screen : 'drill'
+
   const changeScope = (s: string[]) => {
     setScope(s)
     saveScope(s)
     saveQueue(emptyQueue()) // the unlock batches restart for the new range
     setEpoch((e) => e + 1)
+  }
+  // server library -> local state + offline cache; progress is rebuilt from storage so nothing saved is lost
+  const applyLib = useCallback((c: api.Library) => {
+    version.current = c.version
+    saveLib(c)
+    setDeckRaw(c.words)
+    setProgress(buildProgress(c.words, loadProgress(), new Date().toISOString()))
+    setEpoch((e) => e + 1)
+  }, [])
+  const fetchLib = useCallback(async () => {
+    try {
+      const c = await api.library()
+      setLibLoaded(true)
+      if (c.version !== version.current) applyLib(c)
+    } catch {
+      /* offline: keep the cached library */
+    }
+  }, [applyLib])
+  useEffect(() => {
+    const first = window.setTimeout(() => void fetchLib(), 0)
+    const vis = () => document.visibilityState === 'visible' && void fetchLib()
+    document.addEventListener('visibilitychange', vis)
+    return () => {
+      window.clearTimeout(first)
+      document.removeEventListener('visibilitychange', vis)
+    }
+  }, [fetchLib])
+
+  /** Every library change goes through here (admin only): progress rebuilt, scope pruned, then pushed to the server. */
+  const commit = (next: Word[]) => {
+    if (role !== 'admin') return // the Worker rejects it anyway
+    const p = buildProgress(next, progress, new Date().toISOString())
+    const sc = scope.filter((e) => next.some((w) => inScope(w, [e])))
+    saveLib({ version: version.current, words: next })
+    saveProgress(p)
+    setDeckRaw(next)
+    setProgress(p)
+    if (sc.length !== scope.length) changeScope(sc)
+    else setEpoch((e) => e + 1)
+    api
+      .putLibrary(version.current, next)
+      .then((r) => {
+        version.current = r.version
+        saveLib({ version: r.version, words: next })
+        setLibErr('')
+      })
+      .catch(() => {
+        setLibErr(t('acct.libErr'))
+        void api
+          .library()
+          .then(applyLib)
+          .catch(() => {})
+      })
+  }
+  const setDeck = (w: Word[]) => {
+    commit(w)
+    setScreen('drill')
   }
   // Drill reports only the words in its range; merge into the full progress and persist here
   const updateProgress = (part: Progress) => {
@@ -88,25 +168,24 @@ export function App() {
     () => buildProgress(scopedDeck, progress, new Date().toISOString()),
     [scopedDeck, progress],
   )
-  // merged data from sync or a restored backup: persist, and remount Drill only if something changed
-  const applyMerged = (m: Snapshot) => {
-    const p = buildProgress(m.deck, m.progress, new Date().toISOString())
-    saveDeck(m.deck)
-    saveProgress(p)
-    saveGone(m.gone ?? {})
-    setGone(m.gone ?? {})
-    setDeckRaw(m.deck)
-    setProgress(p)
+  const sync = useProgressSync(progress, (m) => {
+    saveProgress(m)
+    setProgress(m)
     setEpoch((e) => e + 1)
-  }
-  const snap = { deck, progress, ...(Object.keys(gone).length > 0 && { gone }) }
-  const sync = useSync(snap, applyMerged)
+  })
   const reset = () => {
     resetProgress()
     saveQueue(emptyQueue())
     setProgress(buildProgress(deck, {}, new Date().toISOString()))
     setEpoch((e) => e + 1)
   }
+  const logout = async () => {
+    await sync.flush() // best effort: get unsent progress to the server before the local copy is cleared
+    await signOut()
+    clearSession(me)
+  }
+  const offerMigration =
+    !migrateNo && libLoaded && canOfferMigration(role, deck.length, legacy.length)
 
   return (
     <div className="app">
@@ -118,11 +197,11 @@ export function App() {
           Drill
         </h1>
         <nav aria-label={t('nav.label')} className="tabs">
-          {NAV.map((s) => (
+          {nav.map((s) => (
             <button
               key={s}
               className="tab"
-              aria-current={screen === s ? 'page' : undefined}
+              aria-current={shown === s ? 'page' : undefined}
               onClick={() => setScreen(s)}
             >
               {t(`nav.${s}`)}
@@ -130,12 +209,44 @@ export function App() {
           ))}
         </nav>
         <div className="tools">
+          <span className="who">
+            {offline && (
+              <span className="badge offline" role="status">
+                {t('acct.offline')}
+              </span>
+            )}
+            <span className="who-name" title={me.name}>
+              {me.name}
+            </span>
+            <span className={`badge ${role}`}>
+              {t(role === 'admin' ? 'acct.role.admin' : 'acct.role.user')}
+            </span>
+          </span>
+          <button className="tool" aria-label={t('acct.logout')} onClick={() => void logout()}>
+            <span className="tool-long">{t('acct.logout')}</span>
+            <svg
+              className="tool-ico"
+              width="20"
+              height="20"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              aria-hidden="true"
+            >
+              <path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9" />
+            </svg>
+          </button>
           <button
             className="tool"
             lang={lang === 'en' ? 'ja' : 'en'}
+            aria-label={t('lang.switch')}
             onClick={() => setLang(lang === 'en' ? 'ja' : 'en')}
           >
-            {t('lang.switch')}
+            <span className="tool-long">{t('lang.switch')}</span>
+            <span className="tool-short" aria-hidden="true">
+              {lang === 'en' ? '日' : 'En'}
+            </span>
           </button>
           <button
             className="tool"
@@ -165,7 +276,35 @@ export function App() {
         </div>
       </header>
       <main className="main">
-        {screen === 'drill' && (
+        {libErr && (
+          <p className="login-err" role="alert">
+            {libErr}
+          </p>
+        )}
+        {offerMigration && (
+          <section className="panel notice" aria-label={t('acct.migrateBtn')}>
+            <p>{t('acct.migrate')}</p>
+            <div className="row">
+              <button
+                className="btn primary"
+                onClick={() => {
+                  commit(legacy)
+                  try {
+                    localStorage.removeItem('td-deck')
+                  } catch {
+                    /* ignore */
+                  }
+                }}
+              >
+                {t('acct.migrateBtn')}
+              </button>
+              <button className="btn" onClick={() => setMigrateNo(true)}>
+                {t('acct.migrateNo')}
+              </button>
+            </div>
+          </section>
+        )}
+        {shown === 'drill' && (
           <>
             {scope.length > 0 && (
               <p className="scope-note muted">
@@ -175,7 +314,8 @@ export function App() {
                 </button>
               </p>
             )}
-            {dictReady && (
+            {role !== 'admin' && deck.length === 0 && <p className="muted">{t('acct.emptyLib')}</p>}
+            {dictReady && (role === 'admin' || deck.length > 0) && (
               <Drill
                 key={epoch}
                 deck={scopedDeck}
@@ -186,23 +326,24 @@ export function App() {
             )}
           </>
         )}
-        {screen === 'library' && (
-          <Library
+        {shown === 'library' && (
+          <LibraryView
             deck={deck}
             progress={progress}
             scope={scope}
             onScope={changeScope}
             onChange={commit}
             onStart={() => setScreen('drill')}
+            readOnly={role !== 'admin'}
           />
         )}
-        {screen === 'words' && <Words deck={deck} progress={progress} onReset={reset} />}
-        {screen === 'deck' && (
-          <>
+        {shown === 'words' && <Words deck={deck} progress={progress} onReset={reset} />}
+        {shown === 'deck' && (
+          <AdminOnly role={role}>
             <Deck deck={deck} setDeck={setDeck} onDone={() => setScreen('drill')} />
-            <Sync sync={sync} snap={snap} onMerge={applyMerged} />
-          </>
+          </AdminOnly>
         )}
+        {shown === 'admin' && <Admin role={role} deck={deck} onChange={commit} />}
       </main>
       <footer className="credits muted small">
         <a href="https://www.edrdg.org/jmdict/j_jmdict.html" rel="noopener">

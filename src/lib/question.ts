@@ -1,7 +1,8 @@
 import { englishDistractors, kanjiDistractors, readingDistractors } from './distractors'
+import { isKana, madeUpKana } from './distractors/madeup'
 import { LOOKALIKE } from './distractors/lookalike'
 import { lev, shuffle } from './distractors/util'
-import { lookalikeWords, neighbourMeanings, type Hit } from './similar'
+import { isSameSense, lookalikeWords, neighbourMeanings, type Hit } from './similar'
 import type { Face, Question, QuestionKind, Rng, Word } from './types'
 
 // what the learner sees as the option's identity: two options with the same kanji (B, C) look like one word
@@ -84,7 +85,24 @@ export function buildQuestion(
     prompt = { meaning: w.meaning }
     correct = { kanji: w.kanji, ...(furigana && { reading: w.reading }) }
     const real2 = alike(others)
-    if (real2.length >= 3 || furigana) {
+    if (isKana(w.kanji)) {
+      // kana-only answer: real same-script words first, then made-up look-alikes of the answer to fill the list
+      const script = /[ァ-ヶ]/.test(w.kanji)
+      const real = [
+        ...real2,
+        ...others.filter(
+          (o) =>
+            isKana(o.kanji) && /[ァ-ヶ]/.test(o.kanji) === script && lev(o.kanji, w.kanji) <= 2,
+        ),
+      ]
+      const fake = madeUpKana(w.kanji, 6, rng, (x) => isSameSense(x, w.meaning))
+      ds = [...real, ...fake].map((x) => {
+        const k = typeof x === 'string' ? x : x.kanji
+        return furigana
+          ? { kanji: k, reading: typeof x === 'string' ? x : x.reading }
+          : { kanji: k }
+      })
+    } else if (real2.length >= 3 || furigana) {
       // every option is a real word with its own reading; deck words closest by look/reading fill a thin list
       const kc = [...w.kanji]
       const near = (o: Word) => {

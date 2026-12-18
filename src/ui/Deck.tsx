@@ -1,16 +1,47 @@
 import { useMemo, useRef, useState } from 'react'
-import type { ParseResult, Word } from '../lib/types'
+import type { ParseResult, Progress, Word } from '../lib/types'
 import { parseDeck } from '../lib/parse'
-import { allTags, cleanTags, joinPath, SEP } from '../lib/tree'
+import {
+  allTags,
+  arrow,
+  booksUnder,
+  buildDest,
+  cleanTags,
+  type DestError,
+  type DestInput,
+} from '../lib/tree'
 import { exportCsv, saveDeck } from '../lib/storage'
 import { SAMPLE_TSV } from '../data/sample'
 import { CHATGPT_PROMPT, useT, type Key } from './i18n'
+import { DestPicker } from './DestPicker'
+import { DeckTree } from './Library'
 import './library.css'
+
+const LS_LEVEL = 'td-dest-level'
+const LS_BOOK = 'td-dest-book'
+const lsGet = (k: string) => {
+  try {
+    return localStorage.getItem(k) ?? ''
+  } catch {
+    return ''
+  }
+}
+const lsSet = (k: string, v: string) => {
+  try {
+    localStorage.setItem(k, v)
+  } catch {
+    /* storage blocked: the choice just is not remembered */
+  }
+}
 
 interface Props {
   deck: Word[]
   setDeck: (w: Word[]) => void
   onDone: () => void
+  /** Optional: progress for the tree's mastery bars. */
+  progress?: Progress
+  /** Optional: commit for tree edits (rename, move, delete). Omit and the tree is view-only. */
+  onChange?: (next: Word[]) => void
 }
 
 const REASONS: Record<string, Key | undefined> = {
@@ -21,7 +52,7 @@ const REASONS: Record<string, Key | undefined> = {
   'reading has no hiragana': 'reason.noHiragana',
 }
 
-export function Deck({ deck, setDeck, onDone }: Props) {
+export function Deck({ deck, setDeck, onDone, progress, onChange }: Props) {
   const t = useT()
   const [text, setText] = useState('')
   const [res, setRes] = useState<ParseResult | null>(null)
@@ -29,12 +60,22 @@ export function Deck({ deck, setDeck, onDone }: Props) {
   const [note, setNote] = useState('')
   const [bad, setBad] = useState(false)
   const file = useRef<HTMLInputElement>(null)
-  const [dest, setDest] = useState({ level: '', book: '', chapter: '', tags: '' })
-  const known = useMemo(() => {
-    const segs = deck.map((w) => (w.path ?? '').split(SEP))
-    const uniq = (i: number) => [...new Set(segs.map((s) => s[i]).filter(Boolean))] as string[]
-    return { level: uniq(0), book: uniq(1), chapter: uniq(2), tags: allTags(deck) }
-  }, [deck])
+  const [dest, setDest] = useState<DestInput>(() => {
+    const level = lsGet(LS_LEVEL)
+    const book = lsGet(LS_BOOK)
+    return {
+      level,
+      book: book && booksUnder(deck, level).includes(book) ? book : '',
+      newBook: '',
+      chapter: '',
+    }
+  })
+  const [tags, setTags] = useState('')
+  const [err, setErr] = useState<DestError | null>(null)
+  const known = useMemo(() => ({ tags: allTags(deck) }), [deck])
+  const target = buildDest(deck, dest)
+  // CSV rows with their own level/book/chapter need no form destination
+  const needsDest = !!res?.words.some((w) => !w.path)
 
   const check = (s = text) => {
     setRes(parseDeck(s))
@@ -73,11 +114,12 @@ export function Deck({ deck, setDeck, onDone }: Props) {
   }
   const save = () => {
     if (!res?.words.length) return
+    if (needsDest && 'error' in target) return setErr(target.error)
     const map = new Map<string, Word>()
     for (const w of mode === 'append' ? deck : []) map.set(w.id, w)
     // a word's own CSV columns win, then the form below, then where it already lived
-    const formPath = joinPath(dest.level, dest.book, dest.chapter)
-    const formTags = cleanTags(dest.tags)
+    const formPath = 'path' in target ? target.path : ''
+    const formTags = cleanTags(tags)
     const now = new Date().toISOString()
     for (const w of res.words) {
       const old = map.get(w.id)
@@ -95,6 +137,12 @@ export function Deck({ deck, setDeck, onDone }: Props) {
       setBad(true)
       setNote(t('deck.saveFailed'))
       return
+    }
+    if (needsDest && 'path' in target) {
+      const [lv, bk] = target.path.split('/')
+      lsSet(LS_LEVEL, lv ?? '')
+      lsSet(LS_BOOK, bk ?? '')
+      setDest({ ...dest, book: bk ?? '', newBook: '', chapter: '' })
     }
     setDeck(next)
     setBad(false)
@@ -200,29 +248,22 @@ export function Deck({ deck, setDeck, onDone }: Props) {
               </ul>
               <fieldset className="dest">
                 <legend>{t('deck.fileInto')}</legend>
-                {(['level', 'book', 'chapter'] as const).map((k) => (
-                  <label key={k} className="field">
-                    <span>{t(`deck.${k}`)}</span>
-                    <input
-                      className="lib-input"
-                      list={`dl-${k}`}
-                      value={dest[k]}
-                      onChange={(e) => setDest({ ...dest, [k]: e.target.value })}
-                    />
-                    <datalist id={`dl-${k}`}>
-                      {known[k].map((v) => (
-                        <option key={v} value={v} />
-                      ))}
-                    </datalist>
-                  </label>
-                ))}
+                <DestPicker
+                  deck={deck}
+                  value={dest}
+                  error={err}
+                  onChange={(v) => {
+                    setDest(v)
+                    setErr(null)
+                  }}
+                />
                 <label className="field">
                   <span>{t('deck.tags')}</span>
                   <input
                     className="lib-input"
                     list="dl-tags"
-                    value={dest.tags}
-                    onChange={(e) => setDest({ ...dest, tags: e.target.value })}
+                    value={tags}
+                    onChange={(e) => setTags(e.target.value)}
                   />
                   <datalist id="dl-tags">
                     {known.tags.map((v) => (
@@ -252,14 +293,25 @@ export function Deck({ deck, setDeck, onDone }: Props) {
                   {t('deck.append')}
                 </label>
               </fieldset>
-              <button className="btn primary" onClick={save}>
-                {t('deck.save')}
+              <button className="btn primary save-dest" onClick={save}>
+                {needsDest && 'path' in target
+                  ? t('dest.saveTo', { path: arrow(target.path) })
+                  : t('deck.save')}
               </button>
             </>
           )}
         </div>
       )}
 
+      <h3>{t('dest.where')}</h3>
+      <p className="muted small">{t('dest.treeLead')}</p>
+      <DeckTree
+        deck={deck}
+        progress={progress ?? {}}
+        onChange={onChange ?? setDeck}
+        readOnly={!onChange}
+        levels
+      />
       <p className="muted">
         {deck.length ? t('deck.current', { n: deck.length }) : t('deck.empty')}
       </p>
