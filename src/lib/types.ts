@@ -1,0 +1,58 @@
+// Shared contract. Change only with the lead; agents code against it.
+export interface Word {
+  id: string // stable: kanji + '|' + reading
+  kanji: string
+  reading: string // hiragana
+  meaning: string
+  sentence: string
+}
+
+export interface ParseError {
+  line: number
+  raw: string
+  reason: string
+}
+export interface ParseResult {
+  words: Word[]
+  errors: ParseError[]
+}
+
+/** A: kanji(+furigana) -> meaning. B: reading only -> kanji+meaning. C: meaning -> kanji(+reading).
+ *  D: kanji -> reading (the funki/bunki/funku/funka case). */
+export type QuestionKind = 'A' | 'B' | 'C' | 'D'
+
+/** Any subset of fields is shown; UI renders what exists. */
+export interface Face {
+  kanji?: string
+  reading?: string
+  meaning?: string
+}
+export interface Option extends Face {
+  key: string
+  correct: boolean
+}
+export interface Question {
+  wordId: string
+  kind: QuestionKind
+  furigana: boolean // was furigana level ON when built
+  prompt: Face
+  options: Option[] // always 4, shuffled, exactly 1 correct
+  sentence: string // shown after answering
+}
+
+/** Per-word progress. `streak` toward FURIGANA_OFF_STREAK; `furigana` is the current level. */
+export interface WordState {
+  id: string
+  furigana: boolean
+  streak: number
+  box: 1 | 2 | 3 | 4 | 5 // Leitner, copy of career-bloom/src/lib/leitner.ts idea
+  dueAt: string
+  seen: number
+  correct: number
+  miss: number
+  lastAt: string
+}
+export type Progress = Record<string, WordState>
+
+export type Rng = () => number // 0..1, injectable for tests
+export const FURIGANA_OFF_STREAK = 3

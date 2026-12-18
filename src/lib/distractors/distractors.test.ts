@@ -1,0 +1,93 @@
+import { describe, expect, it } from 'vitest'
+import { englishDistractors, kanjiDistractors, readingDistractors } from './index'
+import { LOOKALIKE_GROUPS } from './lookalike'
+
+const seeded = (seed: number) => () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 2 ** 32
+const hira = /^[ぁ-ゖー]+$/
+
+describe('readingDistractors', () => {
+  it('ふんいき gives 3 confusable variants incl. a voiced one', () => {
+    for (let s = 1; s < 20; s++) {
+      const r = readingDistractors('ふんいき', [], 3, seeded(s))
+      expect(r).toHaveLength(3)
+      expect(r.some((x) => ['ぶんいき', 'ぷんいき', 'ふんいぎ'].includes(x))).toBe(true)
+      for (const x of r) {
+        expect(x).not.toBe('ふんいき')
+        expect(x).toMatch(hira)
+      }
+      expect(new Set(r).size).toBe(3)
+    }
+  })
+  it('produces long-vowel and small-tsu variants and uses close pool readings', () => {
+    const all = readingDistractors('おおきい', [], 40, seeded(1))
+    expect(all).toContain('おうきい')
+    expect(readingDistractors('がっこう', [], 40, seeded(1))).toContain('がこう')
+    expect(readingDistractors('ふんいき', ['ふんいん', 'さくら'], 1, () => 0.5)[0]).toMatch(
+      /^(ぶんいき|ふんいぎ|ぷんいき|ふんいん)$/,
+    )
+  })
+  it('falls back to pool then filler and never returns the answer', () => {
+    const r = readingDistractors('あ', ['いう', 'あ'], 5, seeded(2))
+    expect(r).not.toContain('あ')
+    expect(new Set(r).size).toBe(r.length)
+    expect(r.length).toBe(5)
+  })
+  it('is deterministic for a seed', () => {
+    expect(readingDistractors('きょうしつ', ['きょうかい'], 3, seeded(7))).toEqual(
+      readingDistractors('きょうしつ', ['きょうかい'], 3, seeded(7)),
+    )
+  })
+})
+
+describe('kanjiDistractors', () => {
+  it('swaps one char for a look-alike', () => {
+    const r = kanjiDistractors('雰囲気', [], 3, seeded(3))
+    expect(r).toHaveLength(3)
+    expect(r).not.toContain('雰囲気')
+    expect(kanjiDistractors('待つ', [], 2, seeded(1)).some((x) => /^[持特寺]つ$/.test(x))).toBe(
+      true,
+    )
+  })
+  it('kana-only answers return pool items', () => {
+    expect(kanjiDistractors('ひらがな', ['学校', '先生', '電車'], 3, seeded(1)).sort()).toEqual(
+      ['先生', '学校', '電車'].sort(),
+    )
+  })
+  it('is deterministic', () => {
+    expect(kanjiDistractors('休日', ['体育'], 3, seeded(5))).toEqual(
+      kanjiDistractors('休日', ['体育'], 3, seeded(5)),
+    )
+  })
+})
+
+describe('englishDistractors', () => {
+  const pool = [
+    'decision (formal)',
+    'division',
+    'to walk',
+    'happiness',
+    'happily',
+    'a cat',
+    'atmosphere (of a place)',
+  ]
+  it('prefers spelling/suffix-alike items and never the answer', () => {
+    const r = englishDistractors('Atmosphere', pool, 3, seeded(1))
+    expect(r).not.toContain('atmosphere (of a place)')
+    expect(r).toHaveLength(3)
+    expect(englishDistractors('decision', pool, 1, seeded(1))).toEqual(['division'])
+  })
+  it('pads from filler for empty pool', () => {
+    expect(englishDistractors('x', [], 3, seeded(1))).toHaveLength(3)
+  })
+})
+
+describe('lookalike table', () => {
+  it('has >=120 groups, no dupes, no single-member groups', () => {
+    expect(LOOKALIKE_GROUPS.length).toBeGreaterThanOrEqual(120)
+    expect(new Set(LOOKALIKE_GROUPS).size).toBe(LOOKALIKE_GROUPS.length)
+    for (const g of LOOKALIKE_GROUPS) {
+      expect([...g].length).toBeGreaterThanOrEqual(2)
+      expect(new Set(g).size).toBe([...g].length)
+    }
+  })
+})

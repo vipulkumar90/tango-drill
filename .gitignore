@@ -1,0 +1,8 @@
+node_modules
+dist
+*.tsbuildinfo
+.env*
+plan.md
+changes.md
+test_result.md
+ja-check.md

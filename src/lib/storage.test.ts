@@ -1,0 +1,71 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  exportCsv,
+  loadDeck,
+  loadProgress,
+  loadQueue,
+  resetProgress,
+  saveDeck,
+  saveProgress,
+  saveQueue,
+} from './storage'
+import { applyAnswer, buildProgress, newState } from './session'
+import type { Word } from './types'
+
+const w: Word = {
+  id: '猫|ねこ',
+  kanji: '猫',
+  reading: 'ねこ',
+  meaning: 'cat, kitty',
+  sentence: '猫が"好き"',
+}
+
+beforeEach(() => localStorage.clear())
+
+describe('storage', () => {
+  it('round trips deck, progress, queue', () => {
+    const p = buildProgress([w], {}, '2026-01-01T00:00:00.000Z')
+    p[w.id]! = applyAnswer(
+      newState(w, '2026-01-01T00:00:00.000Z'),
+      true,
+      '2026-01-01T00:00:00.000Z',
+    )
+    expect(saveDeck([w])).toBe(true)
+    expect(saveProgress(p)).toBe(true)
+    expect(saveQueue({ order: ['a'], round: 2, unlocked: 10 })).toBe(true)
+    expect(loadDeck()).toEqual([w])
+    expect(loadProgress()).toEqual(p)
+    expect(loadQueue()).toEqual({ order: ['a'], round: 2, unlocked: 10 })
+  })
+  it('corrupt or wrong-shape data returns defaults', () => {
+    for (const k of ['td-deck', 'td-progress', 'td-queue']) localStorage.setItem(k, '{nope')
+    expect(loadDeck()).toEqual([])
+    expect(loadProgress()).toEqual({})
+    expect(loadQueue()).toEqual({ order: [], round: 0, unlocked: 0 })
+    localStorage.setItem('td-deck', '[1,{"id":"x"}]')
+    localStorage.setItem('td-progress', '{"x":{"id":"y"}}')
+    expect(loadDeck()).toEqual([])
+    expect(loadProgress()).toEqual({})
+  })
+  it('quota error returns false and does not throw', () => {
+    const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('quota')
+    })
+    expect(saveProgress({})).toBe(false)
+    spy.mockRestore()
+  })
+  it('resetProgress clears progress and queue only', () => {
+    saveDeck([w])
+    saveProgress({})
+    saveQueue({ order: [], round: 1, unlocked: 10 })
+    resetProgress()
+    expect(localStorage.getItem('td-progress')).toBeNull()
+    expect(localStorage.getItem('td-queue')).toBeNull()
+    expect(loadDeck()).toHaveLength(1)
+  })
+  it('exportCsv quotes per RFC4180', () => {
+    expect(exportCsv([w])).toBe(
+      'kanji,hiragana,english,sentence\r\n猫,ねこ,"cat, kitty","猫が""好き"""',
+    )
+  })
+})

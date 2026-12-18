@@ -1,0 +1,207 @@
+import { useRef, useState } from 'react'
+import type { ParseResult, Word } from '../lib/types'
+import { parseDeck } from '../lib/parse'
+import { exportCsv, saveDeck } from '../lib/storage'
+import { SAMPLE_TSV } from '../data/sample'
+import { CHATGPT_PROMPT, useT } from './i18n'
+
+interface Props {
+  deck: Word[]
+  setDeck: (w: Word[]) => void
+  onDone: () => void
+}
+
+export function Deck({ deck, setDeck, onDone }: Props) {
+  const t = useT()
+  const [text, setText] = useState('')
+  const [res, setRes] = useState<ParseResult | null>(null)
+  const [mode, setMode] = useState<'replace' | 'append'>(deck.length ? 'append' : 'replace')
+  const [note, setNote] = useState('')
+  const [bad, setBad] = useState(false)
+  const file = useRef<HTMLInputElement>(null)
+
+  const check = (s = text) => {
+    setRes(parseDeck(s))
+    setNote('')
+  }
+  const sample = () => {
+    setText(SAMPLE_TSV)
+    check(SAMPLE_TSV)
+  }
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(CHATGPT_PROMPT)
+      setBad(false)
+      setNote(t('deck.copied'))
+    } catch {
+      setText(CHATGPT_PROMPT) // clipboard blocked: show it so it can be copied by hand
+    }
+  }
+  const upload = async (f?: File) => {
+    if (!f) return
+    const okType = /\.(csv|tsv|txt)$/i.test(f.name) || f.type.startsWith('text/')
+    if (!okType || f.size > 1_000_000) {
+      setBad(true)
+      setNote(t(okType ? 'deck.fileTooBig' : 'deck.fileType'))
+      return
+    }
+    try {
+      const s = await f.text()
+      setText(s)
+      check(s)
+      setBad(false)
+    } catch {
+      setBad(true)
+      setNote(t('deck.fileError'))
+    }
+  }
+  const save = () => {
+    if (!res?.words.length) return
+    const map = new Map<string, Word>()
+    for (const w of mode === 'append' ? deck : []) map.set(w.id, w)
+    for (const w of res.words) map.set(w.id, w)
+    const next = [...map.values()]
+    if (!saveDeck(next)) {
+      setBad(true)
+      setNote(t('deck.saveFailed'))
+      return
+    }
+    setDeck(next)
+    setBad(false)
+    setNote(t('deck.saved', { n: next.length }))
+    setRes(null)
+    setText('')
+  }
+  const download = () => {
+    const url = URL.createObjectURL(
+      new Blob(['\ufeff' + exportCsv(deck)], { type: 'text/csv;charset=utf-8' }),
+    )
+    const a = document.createElement('a')
+    a.href = url
+    a.download = 'tango-deck.csv'
+    a.click()
+    URL.revokeObjectURL(url)
+  }
+
+  return (
+    <section className="panel deck" aria-labelledby="deck-title">
+      <h2 id="deck-title">{t('deck.title')}</h2>
+      <p className="lead">{t('deck.lead')}</p>
+
+      <div className="row">
+        <button className="btn" onClick={sample}>
+          {t('deck.sample')}
+        </button>
+        <button className="btn" onClick={() => file.current?.click()}>
+          {t('deck.upload')}
+        </button>
+        <input
+          ref={file}
+          type="file"
+          accept=".csv,.tsv,.txt,text/*"
+          hidden
+          onChange={(e) => {
+            void upload(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
+        <button className="btn" onClick={() => void copy()}>
+          {t('deck.copyPrompt')}
+        </button>
+      </div>
+      <p className="muted small">{t('deck.promptHelp')}</p>
+
+      <label className="field">
+        <span>{t('deck.textLabel')}</span>
+        <textarea
+          className="jp"
+          rows={8}
+          spellCheck={false}
+          value={text}
+          placeholder={t('deck.placeholder')}
+          onChange={(e) => setText(e.target.value)}
+        />
+      </label>
+      <div className="row">
+        <button className="btn primary" onClick={() => check()} disabled={!text.trim()}>
+          {t('deck.check')}
+        </button>
+        {deck.length > 0 && (
+          <button className="btn" onClick={download}>
+            {t('deck.export')}
+          </button>
+        )}
+      </div>
+
+      <div role="status" aria-live="polite">
+        {note && <p className={bad ? 'verdict bad' : 'verdict ok'}>{note}</p>}
+      </div>
+
+      {res && (
+        <div className="result">
+          <p className="verdict">
+            {t('deck.summary', { ok: res.words.length, bad: res.errors.length })}
+          </p>
+          {res.errors.length > 0 && (
+            <>
+              <h3>{t('deck.rejected')}</h3>
+              <ul className="rejects">
+                {res.errors.map((e, i) => (
+                  <li key={i}>
+                    <span className="ln">{t('deck.line', { n: e.line })}</span>
+                    <code className="jp">{e.raw}</code>
+                    <span className="why">{e.reason}</span>
+                  </li>
+                ))}
+              </ul>
+              <p className="muted small">{t('deck.fix')}</p>
+            </>
+          )}
+          {res.words.length > 0 && (
+            <>
+              <ul className="preview">
+                {res.words.slice(0, 5).map((w) => (
+                  <li key={w.id} className="jp" lang="ja">
+                    {w.kanji} <span>{w.reading}</span> <span lang="en">{w.meaning}</span>
+                  </li>
+                ))}
+              </ul>
+              <fieldset className="modes">
+                <label>
+                  <input
+                    type="radio"
+                    name="mode"
+                    checked={mode === 'replace'}
+                    onChange={() => setMode('replace')}
+                  />
+                  {t('deck.replace')}
+                </label>
+                <label>
+                  <input
+                    type="radio"
+                    name="mode"
+                    checked={mode === 'append'}
+                    onChange={() => setMode('append')}
+                  />
+                  {t('deck.append')}
+                </label>
+              </fieldset>
+              <button className="btn primary" onClick={save}>
+                {t('deck.save')}
+              </button>
+            </>
+          )}
+        </div>
+      )}
+
+      <p className="muted">
+        {deck.length ? t('deck.current', { n: deck.length }) : t('deck.empty')}
+      </p>
+      {deck.length > 0 && (
+        <button className="btn" onClick={onDone}>
+          {t('nav.drill')}
+        </button>
+      )}
+    </section>
+  )
+}
