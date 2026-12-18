@@ -1,10 +1,20 @@
 import { useState } from 'react'
 import type { Progress, Word } from '../lib/types'
+import type { Snapshot } from '../lib/backup'
 import { buildProgress, emptyQueue } from '../lib/session'
-import { loadDeck, loadProgress, resetProgress, saveProgress, saveQueue } from '../lib/storage'
+import {
+  loadDeck,
+  loadProgress,
+  resetProgress,
+  saveDeck,
+  saveProgress,
+  saveQueue,
+} from '../lib/storage'
 import { Deck } from './Deck'
 import { Drill } from './Drill'
 import { Words } from './Words'
+import { Sync } from './Sync'
+import { useSync } from './useSync'
 import { useT } from './i18n'
 import { useLang, useTheme } from './prefs'
 
@@ -30,6 +40,17 @@ export function App() {
     setEpoch((e) => e + 1)
     setScreen('drill')
   }
+  // merged data from sync or a restored backup: persist, and remount Drill only if something changed
+  const applyMerged = (m: Snapshot) => {
+    const p = buildProgress(m.deck, m.progress, new Date().toISOString())
+    saveDeck(m.deck)
+    saveProgress(p)
+    setDeckRaw(m.deck)
+    setProgress(p)
+    setEpoch((e) => e + 1)
+  }
+  const snap = { deck, progress }
+  const sync = useSync(snap, applyMerged)
   const reset = () => {
     resetProgress()
     saveQueue(emptyQueue())
@@ -105,7 +126,10 @@ export function App() {
         )}
         {screen === 'words' && <Words deck={deck} progress={progress} onReset={reset} />}
         {screen === 'deck' && (
-          <Deck deck={deck} setDeck={setDeck} onDone={() => setScreen('drill')} />
+          <>
+            <Deck deck={deck} setDeck={setDeck} onDone={() => setScreen('drill')} />
+            <Sync sync={sync} snap={snap} onMerge={applyMerged} />
+          </>
         )}
       </main>
     </div>

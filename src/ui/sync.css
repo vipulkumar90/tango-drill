@@ -1,0 +1,27 @@
+.sync h3 {
+  margin-top: 1.25rem;
+  font-size: 1rem;
+}
+.sync-code {
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 1.05rem;
+  letter-spacing: 0.04em;
+  word-break: break-all;
+  user-select: all;
+  margin: 0.5rem 0;
+}
+.sync-warn {
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+.sync-input {
+  width: 100%;
+  box-sizing: border-box;
+  font: inherit;
+  font-family: ui-monospace, Consolas, monospace;
+  font-size: 16px;
+  padding: 0.6rem;
+}
+.sync-file {
+  cursor: pointer;
+}

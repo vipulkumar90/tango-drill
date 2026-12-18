@@ -75,6 +75,28 @@ export const en = {
   'words.resetYes': 'Reset',
   'words.cancel': 'Cancel',
   'words.empty': 'No words yet. Add a deck first.',
+  'sync.title': 'Sync and backup',
+  'sync.lead':
+    'Keep your deck and progress safe and share them between phone and PC. No account: a secret code is the key.',
+  'sync.create': 'Create sync code',
+  'sync.enter': 'Or enter the code from your other device',
+  'sync.join': 'Connect',
+  'sync.badCode': 'That code is not valid. It has 28 letters and digits.',
+  'sync.on': 'Sync is on. Enter this code on your other devices.',
+  'sync.warn':
+    'Save this code somewhere safe. Anyone with it can read and change your data, and it cannot be recovered.',
+  'sync.copy': 'Copy code',
+  'sync.copied': 'Copied.',
+  'sync.copyFailed': 'Could not copy. Select the code and copy it by hand.',
+  'sync.off': 'Turn off sync',
+  'sync.syncing': 'Syncing...',
+  'sync.offline': 'Offline, will retry. Your data is safe on this device.',
+  'sync.last': 'Last synced {time}',
+  'sync.backup': 'Backup file (no cloud)',
+  'sync.download': 'Download backup',
+  'sync.restore': 'Restore from backup',
+  'sync.badFile': 'That file is not a valid backup (or is over 1 MB).',
+  'sync.restored': 'Backup merged in. {n} words in the file.',
 }
 
 export type Key = keyof typeof en
@@ -155,6 +177,28 @@ export const ja: Record<Key, string> = {
   'words.resetYes': 'リセットする',
   'words.cancel': 'キャンセル',
   'words.empty': '単語がありません。先にデッキを追加してください。',
+  'sync.title': '同期とバックアップ',
+  'sync.lead':
+    'デッキと学習記録を守り、スマホとPCで共有します。アカウントは不要で、秘密のコードが鍵になります。',
+  'sync.create': '同期コードを作成',
+  'sync.enter': 'または、別の端末のコードを入力',
+  'sync.join': '接続',
+  'sync.badCode': 'このコードは正しくありません。英数字28文字です。',
+  'sync.on': '同期はオンです。他の端末でこのコードを入力してください。',
+  'sync.warn':
+    'このコードは安全な場所に保存してください。コードを知っている人は誰でもデータを読み書きでき、再発行はできません。',
+  'sync.copy': 'コードをコピー',
+  'sync.copied': 'コピーしました。',
+  'sync.copyFailed': 'コピーできませんでした。コードを選択して手動でコピーしてください。',
+  'sync.off': '同期をオフにする',
+  'sync.syncing': '同期中...',
+  'sync.offline': 'オフラインです。あとで再試行します。データはこの端末に保存されています。',
+  'sync.last': '最終同期 {time}',
+  'sync.backup': 'バックアップファイル（クラウド不使用）',
+  'sync.download': 'バックアップをダウンロード',
+  'sync.restore': 'バックアップから復元',
+  'sync.badFile': '有効なバックアップではありません（または1MBを超えています）。',
+  'sync.restored': 'バックアップを統合しました。ファイル内の単語数: {n}',
 }
 
 export const CHATGPT_PROMPT = `I will send you a photo of a Japanese textbook vocabulary page. Read every vocabulary entry on it and return a TSV table inside a single code block.

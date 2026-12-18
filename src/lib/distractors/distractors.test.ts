@@ -91,3 +91,18 @@ describe('lookalike table', () => {
     }
   })
 })
+
+import { englishDistractors as enD } from './english'
+import { describe as d2, expect as e2, it as i2 } from 'vitest'
+d2('englishDistractors overlap', () => {
+  i2('never offers a part of a multi-word gloss as a wrong option', () => {
+    const out = enD(
+      'convenience, circumstances',
+      ['circumstances', 'consultation, advice', 'to convey, to tell'],
+      3,
+      () => 0.5,
+    )
+    e2(out).not.toContain('circumstances')
+    e2(out).toHaveLength(3)
+  })
+})

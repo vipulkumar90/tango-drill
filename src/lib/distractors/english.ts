@@ -65,14 +65,25 @@ function confusablesOf(answer: string, rng: Rng): string[] {
   ).map((w) => (cap ? w[0]!.toUpperCase() + w.slice(1) : w))
 }
 
+const STOP = new Set(['the', 'and', 'for', 'with'])
+const toks = (s: string) =>
+  new Set(
+    norm(s)
+      .split(/[^a-z]+/)
+      .filter((w) => w.length >= 3 && !STOP.has(w)),
+  )
+
 export function englishDistractors(answer: string, pool: string[], n: number, rng: Rng): string[] {
   const seen = new Set([norm(answer)])
+  // a candidate sharing a content word with the answer ('circumstances' vs 'convenience, circumstances') could also be right
+  const ans = toks(answer)
+  const overlaps = (p: string) => [...toks(p)].some((w) => ans.has(w))
   const res: string[] = []
   const take = (list: string[]) => {
     for (const p of list) {
       if (res.length >= n) return
       const k = norm(p)
-      if (k && !seen.has(k)) {
+      if (k && !seen.has(k) && !overlaps(p)) {
         seen.add(k)
         res.push(p)
       }
