@@ -3,6 +3,7 @@ import type { Progress, Word } from '../lib/types'
 import { FURIGANA_OFF_STREAK } from '../lib/types'
 import { dueCount, summary } from '../lib/session'
 import { useT } from './i18n'
+import { Ruby } from './Face'
 
 interface Props {
   deck: Word[]
@@ -59,10 +60,7 @@ export function Words({ deck, progress, onReset }: Props) {
           return (
             <li key={w.id}>
               <span className="jp w-word" lang="ja">
-                <ruby>
-                  {w.kanji}
-                  <rt>{w.reading}</rt>
-                </ruby>
+                <Ruby kanji={w.kanji} reading={w.reading} />
               </span>
               <span className="w-meaning" lang="en">
                 {w.meaning}

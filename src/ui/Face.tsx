@@ -1,5 +1,24 @@
 import type { Face } from '../lib/types'
+import { splitRuby } from '../lib/ruby'
 import { highlight } from './highlight'
+
+/** Word with ruby only over kanji (never over kana). */
+export function Ruby({ kanji, reading }: { kanji: string; reading: string }) {
+  return (
+    <ruby>
+      {splitRuby(kanji, reading).map((p, i) =>
+        p.rt ? (
+          <span key={i}>
+            {p.text}
+            <rt>{p.rt}</rt>
+          </span>
+        ) : (
+          p.text
+        ),
+      )}
+    </ruby>
+  )
+}
 
 /** Renders whichever of kanji / reading / meaning exist. Kanji + reading becomes <ruby>. */
 export function FaceView({ f }: { f: Face }) {
@@ -7,10 +26,9 @@ export function FaceView({ f }: { f: Face }) {
   return (
     <span className="face">
       {kanji && reading ? (
-        <ruby lang="ja" className="jp big">
-          {kanji}
-          <rt>{reading}</rt>
-        </ruby>
+        <span lang="ja" className="jp big">
+          <Ruby kanji={kanji} reading={reading} />
+        </span>
       ) : kanji || reading ? (
         <span lang="ja" className="jp big">
           {kanji || reading}

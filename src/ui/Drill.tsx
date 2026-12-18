@@ -12,7 +12,7 @@ import {
   type Queue,
 } from '../lib/session'
 import { loadQueue, saveProgress, saveQueue } from '../lib/storage'
-import { FaceView, Sentence } from './Face'
+import { FaceView, Ruby, Sentence } from './Face'
 import { needlesFor } from './highlight'
 import { useT } from './i18n'
 
@@ -51,10 +51,9 @@ function WordCard({ w, before, after }: { w: Word; before: boolean; after: boole
   const rt = before && after ? 'on' : before ? 'leave' : after ? 'enter' : 'off'
   return (
     <div className="wordcard" data-rt={rt}>
-      <ruby lang="ja" className="jp huge">
-        {w.kanji}
-        <rt>{w.reading}</rt>
-      </ruby>
+      <span lang="ja" className="jp huge">
+        <Ruby kanji={w.kanji} reading={w.reading} />
+      </span>
       <p className="jp reading-line" lang="ja">
         {w.reading} <span lang="en">{w.meaning}</span>
       </p>
