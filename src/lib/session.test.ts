@@ -34,6 +34,8 @@ describe('applyAnswer', () => {
     s = applyAnswer(s, true, NOW)
     expect(s.furigana).toBe(false)
     expect(allowedKinds(s)).toEqual(['A', 'C', 'D'])
+    expect(allowedKinds(s, { kanji: 'しわ' })).toEqual(['A', 'C'])
+    expect(allowedKinds(s, { kanji: '皺' })).toEqual(['A', 'C', 'D'])
     s = applyAnswer(s, false, NOW)
     expect(s).toMatchObject({ furigana: true, streak: 0, miss: 1, seen: 4, correct: 3, box: 3 })
   })

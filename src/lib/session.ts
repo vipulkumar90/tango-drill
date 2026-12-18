@@ -53,9 +53,13 @@ export function applyAnswer(s: WordState, correct: boolean, now: string): WordSt
   }
 }
 
-/** Question kinds allowed for a state: furigana ON -> A,B,C,D; OFF -> A,C,D. */
-export function allowedKinds(s: WordState): QuestionKind[] {
-  return s.furigana ? ['A', 'B', 'C', 'D'] : ['A', 'C', 'D']
+/** Question kinds allowed for a state: furigana ON -> A,B,C,D; OFF -> A,C,D.
+ *  A kana-only word (no kanji) has nothing to read or pick by reading, so B and D are dropped. */
+export function allowedKinds(s: WordState, w?: { kanji: string }): QuestionKind[] {
+  const kinds: QuestionKind[] = s.furigana ? ['A', 'B', 'C', 'D'] : ['A', 'C', 'D']
+  return w && !/[\u4e00-\u9fff々〆]/.test(w.kanji)
+    ? kinds.filter((k) => k !== 'B' && k !== 'D')
+    : kinds
 }
 
 /** Plain JSON. `order` = cards left in the current round (front = next). `unlocked` = deck prefix size in play. */

@@ -37,7 +37,7 @@ function draw(deck: Word[], progress: Progress, queue: Queue): { cur: Cur; queue
   const w = deck.find((x) => x.id === id)
   if (!w) throw new Error('word not found')
   const st = progress[id] ?? newState(w, now())
-  const kinds = allowedKinds(st)
+  const kinds = allowedKinds(st, w)
   const kind = kinds[Math.floor(rng() * kinds.length)] ?? 'A'
   return {
     cur: { q: buildQuestion(w, deck, kind, st.furigana, rng), st, picked: null, after: null },
