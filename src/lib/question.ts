@@ -1,6 +1,7 @@
 import { englishDistractors, kanjiDistractors, readingDistractors } from './distractors'
 import { LOOKALIKE } from './distractors/lookalike'
 import { lev, shuffle } from './distractors/util'
+import { lookalikeWords } from './similar'
 import type { Face, Question, QuestionKind, Rng, Word } from './types'
 
 const sig = (f: Face) => `${f.kanji ?? ''}|${f.reading ?? ''}|${f.meaning ?? ''}`
@@ -17,20 +18,31 @@ export function buildQuestion(
   let prompt: Face
   let correct: Face
   let ds: Face[]
+  const target = { kanji: w.kanji, reading: w.reading, meaning: w.meaning }
+  // real look-alike words (own readings); empty until the dictionary has loaded
+  const alike = (pool: Word[], skipReading = false) =>
+    lookalikeWords(target, pool, rng, 12, skipReading)
   const rd = (pool: Word[]) =>
     readingDistractors(
       w.reading,
-      pool.map((o) => o.reading),
+      [...pool.map((o) => o.reading), ...alike(pool).map((x) => x.reading)],
       N,
       rng,
     )
-  const kj = (pool: Word[]) =>
-    kanjiDistractors(
-      w.kanji,
-      pool.map((o) => o.kanji),
-      N,
-      rng,
-    )
+  const kj = (pool: Word[]) => {
+    const real = alike(pool).map((x) => x.kanji)
+    return real.length >= 3
+      ? real
+      : [
+          ...real,
+          ...kanjiDistractors(
+            w.kanji,
+            pool.map((o) => o.kanji),
+            N,
+            rng,
+          ),
+        ]
+  }
   const en = (pool: Word[]) =>
     englishDistractors(
       w.meaning,
@@ -47,7 +59,8 @@ export function buildQuestion(
     prompt = { reading: w.reading }
     correct = { kanji: w.kanji, meaning: w.meaning }
     const pool = others.filter((o) => o.reading !== w.reading) // same-reading words would be valid answers
-    const ks = kj(pool)
+    const real = alike(pool, true).map((x) => x.kanji)
+    const ks = real.length >= 3 ? real : kj(pool)
     const ms = en(pool)
     ds = []
     // round-robin so the wrong pairs differ from the answer in kanji only, meaning only, or both
@@ -59,7 +72,12 @@ export function buildQuestion(
   } else if (kind === 'C') {
     prompt = { meaning: w.meaning }
     correct = { kanji: w.kanji, ...(furigana && { reading: w.reading }) }
-    if (furigana) {
+    const real2 = alike(others)
+    if (real2.length >= 3) {
+      ds = real2.map((x) =>
+        furigana ? { kanji: x.kanji, reading: x.reading } : { kanji: x.kanji },
+      )
+    } else if (furigana) {
       // real words first: other deck words, nearest by kanji look-alike or reading closeness
       const kc = [...w.kanji]
       const near = (o: Word) => {
@@ -76,7 +94,7 @@ export function buildQuestion(
         .sort((a, b) => b[1] - a[1])
         .map(([o]) => ({ kanji: o.kanji, reading: o.reading }))
       // then look-alike kanji with the correct reading (tests the kanji only)
-      const alike = kj([])
+      const alikeKj = kj([])
         .filter((k) => [...k].some((c) => kc.includes(c)))
         .map((kanji) => ({ kanji, reading: w.reading }))
       const rs = rd(others)
@@ -84,7 +102,7 @@ export function buildQuestion(
         kanji,
         ...(rs.length > 0 && { reading: rs[i % rs.length] }),
       }))
-      ds = [...real, ...alike, ...combo]
+      ds = [...real, ...alikeKj, ...combo]
     } else {
       ds = kj(others).map((kanji) => ({ kanji }))
     }
