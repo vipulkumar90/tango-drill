@@ -143,8 +143,11 @@ export function lookalikeWords(
   allowSyn = false,
 ): Hit[] {
   if (!dict) return []
-  const pre = fromNeighbours(a, deck, rng, n, skipReading, allowSyn)
-  if (pre.length >= n) return pre
+  const cur = curatedWords(a, rng, skipReading)
+  const pre = [...cur, ...fromNeighbours(a, deck, rng, n, skipReading, allowSyn)].filter(
+    (h, i, all) => all.findIndex((x) => x.kanji === h.kanji && x.reading === h.reading) === i,
+  )
+  if (pre.length >= n) return pre.slice(0, n)
   const have = new Set(pre.map((h) => h.kanji + '|' + h.reading))
   return [
     ...pre,
@@ -172,6 +175,64 @@ export function neighbourMeanings(a: Target): string[] {
     .filter((w) => w && !derivative(a.kanji, w.kanji))
     .map((w) => w!.gloss)
     .filter((g) => g && g !== a.meaning && !glossOverlap(a.meaning, g))
+}
+
+/** Short kanji words (1-2 kanji) have few component neighbours, so when the table holds fewer than 4 useful look-alikes
+ *  fill up with real words that contain a curated look-alike kanji (息 -> 自分, 心配; 天 -> 夫, 大). Round-robin over the
+ *  swapped kanji so options differ; same script, never the answer, never an English-gloss overlap. */
+function curatedWords(a: Target, rng: Rng, skipReading: boolean): Hit[] {
+  const cs = [...a.kanji]
+  if (!dict || scriptOf(a.kanji) !== 'kanji' || cs.length > 2 || !cs.every(isKanji)) return []
+  const i = nb ? dictIndex(a) : -1
+  // a shared kanji only makes a derivative (条文 for 条件): useful look-alikes hold a *swapped* kanji
+  const good = (w: string) =>
+    [...w].some((x) => !cs.includes(x) && cs.some((c) => similarKanji(c).includes(x)))
+  let have = 0
+  if (nb && i >= 0)
+    have = new Set(
+      nb
+        .row(i)
+        .flatMap(([j, bits]) =>
+          bits & TAG.looks && dict!.words[j] && good(dict!.words[j]!.kanji)
+            ? [dict!.words[j]!.kanji]
+            : [],
+        ),
+    ).size
+  if (have >= 4) return []
+  const lists = cs.flatMap((c, pos) =>
+    [...(LOOKALIKE.get(c) ?? [])].map((l) => {
+      const exact = [...cs.slice(0, pos), l, ...cs.slice(pos + 1)].join('')
+      return (byKanji.get(l) ?? [])
+        .filter(
+          (w) =>
+            w.kanji !== a.kanji &&
+            scriptOf(w.kanji) === 'kanji' &&
+            !noisy(a.kanji, w.kanji) &&
+            [...w.kanji].length <= cs.length + 1 &&
+            !(skipReading && w.reading === a.reading) &&
+            !glossOverlap(a.meaning, w.gloss),
+        )
+        .map(
+          (w) =>
+            [
+              w,
+              (w.kanji === exact ? 3 : 0) + ([...w.kanji].length === cs.length ? 1 : 0) + rng(),
+            ] as const,
+        )
+        .sort((x, y) => y[1] - x[1])
+        .map(([w]) => ({ kanji: w.kanji, reading: w.reading }))
+    }),
+  )
+  const out: Hit[] = []
+  for (let r = 0; out.length < 4 - have && lists.some((l) => r < l.length); r++)
+    for (const l of lists)
+      if (
+        l[r] &&
+        out.length < 4 - have &&
+        !out.some((o) => o.kanji === l[r]!.kanji && o.reading === l[r]!.reading)
+      )
+        out.push(l[r]!)
+  return out
 }
 
 const TAG_ORDER = [TAG.looks, TAG.reads, TAG.means, TAG.homophone]
