@@ -1,0 +1,538 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { loadKanjiTable, TIERS, type Card, type KanjiTable } from '../lib/cards'
+import { buildMe } from '../lib/me'
+import { withSettings } from '../lib/settings'
+import type { Settings, StatsBlob } from '../lib/stats-types'
+import type { Progress, Word } from '../lib/types'
+import { Ruby } from './Face'
+import { useT, type Key } from './i18n'
+import { Icon } from './icons'
+import { useLang } from './prefs'
+import { StampBook } from './Seal'
+import './me.css'
+
+interface Props {
+  deck: Word[]
+  progress: Progress
+  blob: StatsBlob
+  update: (fn: (b: StatsBlob) => StatsBlob) => void
+  onStart: () => void
+  onDrill: (words: Word[]) => void
+  onChangePin?: () => void
+}
+
+const PAGE = 96
+const STAGES = ['new', 'learning', 'known', 'mastered'] as const
+
+/** Hand-inked wobbly frame: same kanji, same border (seeded by its codepoint hash). */
+export function inkBorder(seed: number): string {
+  let a = seed
+  const r = () => {
+    a = (a + 0x6d2b79f5) | 0
+    let t = Math.imul(a ^ (a >>> 15), 1 | a)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+  const j = () => (r() - 0.5) * 5
+  const p = [
+    [6, 6],
+    [32, 5],
+    [58, 6],
+    [59, 32],
+    [58, 58],
+    [32, 59],
+    [6, 58],
+    [5, 32],
+  ].map(([x, y]) => [x! + j(), y! + j()] as const)
+  const mid = (i: number) => {
+    const [x1, y1] = p[i]!
+    const [x2, y2] = p[(i + 1) % p.length]!
+    return `${((x1 + x2) / 2).toFixed(1)} ${((y1 + y2) / 2).toFixed(1)}`
+  }
+  let d = `M${mid(p.length - 1)}`
+  p.forEach(([x, y], i) => (d += `Q${x.toFixed(1)} ${y.toFixed(1)} ${mid(i)}`))
+  return d + 'Z'
+}
+
+function Ring({ pct, done, a, b }: { pct: number; done: boolean; a: number; b: number }) {
+  const C = 2 * Math.PI * 42
+  return (
+    <svg className="me-ring" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+      <circle cx="50" cy="50" r="42" className="ring-track" />
+      <circle
+        cx="50"
+        cy="50"
+        r="42"
+        className={`ring-fill${done ? ' done' : ''}`}
+        strokeDasharray={C}
+        strokeDashoffset={C * (1 - Math.min(1, pct))}
+        transform="rotate(-90 50 50)"
+      />
+      {done ? (
+        <path d="M33 51l11 11 23-24" className="ring-tick" />
+      ) : (
+        <>
+          <text x="50" y="50" className="ring-num">
+            {a}
+          </text>
+          <text x="50" y="69" className="ring-of">
+            / {b}
+          </text>
+        </>
+      )}
+    </svg>
+  )
+}
+
+function Seg<V extends string>({
+  legend,
+  value,
+  options,
+  onChange,
+}: {
+  legend: string
+  value: V
+  options: [V, string][]
+  onChange: (v: V) => void
+}) {
+  return (
+    <fieldset className="seg">
+      <legend>{legend}</legend>
+      {options.map(([v, label]) => (
+        <label key={v} className={value === v ? 'on' : ''}>
+          <input type="radio" name={legend} checked={value === v} onChange={() => onChange(v)} />
+          <span>{label}</span>
+        </label>
+      ))}
+    </fieldset>
+  )
+}
+
+function KanjiSheet({ card, words, onClose }: { card: Card; words: Word[]; onClose: () => void }) {
+  const t = useT()
+  return (
+    <div className="sheet-wrap" onClick={onClose}>
+      <div
+        className="sheet"
+        role="dialog"
+        aria-modal="true"
+        aria-label={card.kanji}
+        onClick={(e) => e.stopPropagation()}
+        onKeyDown={(e) => e.key === 'Escape' && onClose()}
+      >
+        <button className="btn sheet-x" autoFocus onClick={onClose}>
+          {t('me.close')}
+        </button>
+        <p className="sheet-kanji jp" lang="ja">
+          {card.kanji}
+        </p>
+        <p className="sheet-tier">{t(`me.tier.${card.tier}` as Key)}</p>
+        {card.meaning && <p lang="en">{card.meaning}</p>}
+        {(card.on || card.kun) && (
+          <p className="jp muted" lang="ja">
+            {card.on && (
+              <>
+                {t('me.on')} {card.on}{' '}
+              </>
+            )}
+            {card.kun && (
+              <>
+                {t('me.kun')} {card.kun}
+              </>
+            )}
+          </p>
+        )}
+        <h4>{t('me.cardWords')}</h4>
+        <ul className="sheet-words">
+          {words.map((w) => (
+            <li key={w.id}>
+              <span className="jp" lang="ja">
+                <Ruby kanji={w.kanji} reading={w.reading} />
+              </span>{' '}
+              <span lang="en" className="muted">
+                {w.meaning}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  )
+}
+
+export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin }: Props) {
+  const t = useT()
+  const [lang] = useLang()
+  const [table, setTable] = useState<KanjiTable>({})
+  const [open, setOpen] = useState<Card | null>(null)
+  const [t0] = useState(() => Date.now())
+  const [shown, setShown] = useState(PAGE)
+  const opener = useRef<Element | null>(null)
+  const hasWords = deck.length > 0
+  useEffect(() => {
+    if (!hasWords) return
+    let live = true
+    loadKanjiTable()
+      .then((x) => live && setTable(x))
+      .catch(() => {}) // cards still work without meanings
+    return () => {
+      live = false
+    }
+  }, [hasWords])
+
+  const me = useMemo(
+    () => buildMe(deck, progress, blob, new Date(t0), table),
+    [deck, progress, blob, table, t0],
+  )
+  const byId = useMemo(() => new Map(deck.map((w) => [w.id, w])), [deck])
+  const cards = useMemo(
+    () =>
+      [...me.cards].sort(
+        (a, b) => TIERS.indexOf(b.tier) - TIERS.indexOf(a.tier) || (a.kanji < b.kanji ? -1 : 1),
+      ),
+    [me.cards],
+  )
+  const { today, streak, xp, stageCounts: sc, forecast7: fc } = me
+  const fresh = Object.keys(blob.daily).length === 0
+  const unitKey = today.goalUnit === 'min' ? 'me.unitMin' : 'me.unitRev'
+  const set = (patch: Partial<Omit<Settings, 'updatedAt'>>) =>
+    update((b) => withSettings(b, patch, Date.now()))
+  const [draft, setDraft] = useState<string | null>(null)
+  const maxF = Math.max(1, ...fc)
+  const total = deck.length
+  const cardsKnown = cards.filter((c) => c.tier === 'known' || c.tier === 'mastered').length
+  const unlocked = me.achievements.filter((a) => a.unlockedOn).length
+  const stamps = Object.entries(me.stamps).sort((a, b) => (a[1] < b[1] ? 1 : -1))
+  const day = (i: number) =>
+    new Date(t0 + i * 864e5).toLocaleDateString(lang, { weekday: 'narrow' })
+
+  const openCard = (c: Card) => {
+    opener.current = document.activeElement
+    setOpen(c)
+  }
+  const closeCard = () => {
+    setOpen(null)
+    ;(opener.current as HTMLElement | null)?.focus?.()
+  }
+
+  return (
+    <section className="me" aria-labelledby="me-title">
+      <h2 id="me-title" className="sr-only">
+        {t('me.title')}
+      </h2>
+
+      <div className="me-card me-hero">
+        <div
+          className="me-goal"
+          role="img"
+          aria-label={
+            t(today.goalUnit === 'min' ? 'me.goalMin' : 'me.goalRev', {
+              a: today.spent,
+              b: today.need,
+            }) + (today.done ? `. ${t('me.goalDone')}` : '')
+          }
+        >
+          <Ring pct={today.spent / today.need} done={today.done} a={today.spent} b={today.need} />
+          <span className="me-unit">{today.done ? t('me.goalDone') : t(unitKey)}</span>
+        </div>
+        <div className="me-lines">
+          <p className="me-big">
+            {streak.streak > 0 ? t('me.streak', { n: streak.streak }) : t('me.streak0')}
+          </p>
+          {streak.freezes > 0 && (
+            <p className="muted small">{t('me.freeze', { n: streak.freezes })}</p>
+          )}
+          <p className="me-level">
+            <strong>{t('me.level', { n: me.level })}</strong>
+            <span className="muted small">
+              {t('me.xp', { a: xp.xp - xp.from, b: xp.to - xp.from })}
+            </span>
+          </p>
+          <div
+            className="me-bar"
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={xp.to - xp.from}
+            aria-valuenow={xp.xp - xp.from}
+            aria-label={t('me.level', { n: me.level })}
+          >
+            <i style={{ width: `${((xp.xp - xp.from) / (xp.to - xp.from)) * 100}%` }} />
+          </div>
+        </div>
+        {fresh && (
+          <div className="me-invite">
+            <p>{t('me.invite')}</p>
+            <button className="btn primary" onClick={onStart}>
+              {t('me.go')}
+            </button>
+          </div>
+        )}
+        {me.insightKeys.length > 0 && (
+          <ul className="me-insights">
+            {me.insightKeys.map((k) => (
+              <li key={k.key}>{t(k.key as Key, k.vars)}</li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div className="me-card">
+        <h3>{t('me.forecast')}</h3>
+        {fc.some((n) => n > 0) ? (
+          <div
+            className="me-fc"
+            role="img"
+            aria-label={t('me.forecastAria', { list: fc.join(', ') })}
+          >
+            {fc.map((n, i) => (
+              <div key={i} className={i === 0 ? 'fc today' : 'fc'}>
+                <b>{n}</b>
+                <i style={{ height: `${Math.max(4, (n / maxF) * 100)}%` }} />
+                <span>{day(i)}</span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p className="muted">{t('me.forecastNone')}</p>
+        )}
+      </div>
+
+      {total > 0 && (
+        <div className="me-card">
+          <h3>{t('me.stages')}</h3>
+          <div
+            className="me-stack"
+            role="img"
+            aria-label={STAGES.map((s) => `${t(`me.st.${s}` as Key)} ${sc[s]}`).join(', ')}
+          >
+            {STAGES.map((s) => (
+              <i key={s} className={`st-${s}`} style={{ flexGrow: sc[s] }} />
+            ))}
+          </div>
+          <dl className="me-legend">
+            {STAGES.map((s) => (
+              <div key={s}>
+                <dt>
+                  <i className={`st-${s}`} aria-hidden="true" />
+                  {t(`me.st.${s}` as Key)}
+                </dt>
+                <dd>{sc[s]}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      )}
+
+      <div className="me-card">
+        <h3>{t('me.cover')}</h3>
+        {me.coverageByLevel.length ? (
+          <>
+            <ul className="me-cover">
+              {me.coverageByLevel.map((c) => (
+                <li
+                  key={c.level}
+                  aria-label={t('me.coverAria', { level: c.level, known: c.known, total: c.total })}
+                >
+                  <span className="lv">{c.level}</span>
+                  <span className="track">
+                    <i className="k" style={{ width: `${(c.known / c.total) * 100}%` }} />
+                    <i className="m" style={{ width: `${(c.mastered / c.total) * 100}%` }} />
+                  </span>
+                  <span className="n">
+                    {c.known}/{c.total}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            <p className="muted small">{t('me.coverNote')}</p>
+          </>
+        ) : (
+          <p className="muted">{t('me.coverNone')}</p>
+        )}
+      </div>
+
+      <div className="me-card">
+        <h3>{t('me.weak')}</h3>
+        {me.leeches.length ? (
+          <>
+            <ul className="me-weak">
+              {me.leeches.slice(0, 5).map(({ word: w, state }) => (
+                <li key={w.id}>
+                  <span className="jp" lang="ja">
+                    <Ruby kanji={w.kanji} reading={w.reading} />
+                  </span>
+                  <span lang="en" className="muted">
+                    {w.meaning}
+                  </span>
+                  <span className="small">{t('me.miss', { n: state.miss })}</span>
+                </li>
+              ))}
+            </ul>
+            <div className="row">
+              <button
+                className="btn primary"
+                onClick={() => onDrill(me.leeches.slice(0, 10).map((l) => l.word))}
+              >
+                {t('me.weakGo')}
+              </button>
+            </div>
+          </>
+        ) : (
+          <p className="muted">{t('me.weakNone')}</p>
+        )}
+      </div>
+
+      <div className="me-card me-wide">
+        <h3>{t('me.kanji')}</h3>
+        {cards.length ? (
+          <>
+            <p className="muted small">{t('me.kanjiCount', { n: cards.length, k: cardsKnown })}</p>
+            <ul className="me-kanji">
+              {cards.slice(0, shown).map((c) => (
+                <li key={c.kanji}>
+                  {c.tier === 'new' ? (
+                    <span className="kcard tier-new" role="img" aria-label={t('me.locked')}>
+                      <svg viewBox="0 0 64 64" aria-hidden="true">
+                        <path d={inkBorder(c.art)} />
+                      </svg>
+                      <span className="jp" lang="ja" aria-hidden="true">
+                        {c.kanji}
+                      </span>
+                    </span>
+                  ) : (
+                    <button
+                      className={`kcard tier-${c.tier}`}
+                      aria-label={`${c.kanji}, ${t(`me.tier.${c.tier}` as Key)}`}
+                      onClick={() => openCard(c)}
+                    >
+                      <svg viewBox="0 0 64 64" aria-hidden="true">
+                        <path d={inkBorder(c.art)} />
+                      </svg>
+                      <span className="jp" lang="ja" aria-hidden="true">
+                        {c.kanji}
+                      </span>
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+            {shown < cards.length && (
+              <div className="row">
+                <button className="btn" onClick={() => setShown((n) => n + PAGE)}>
+                  {t('me.kanjiMore')}
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <p className="muted">{t('me.kanjiNone')}</p>
+        )}
+      </div>
+
+      <div className="me-card">
+        <h3>{t('me.stamps')}</h3>
+        {stamps.length ? (
+          <ul className="me-stamps">
+            {stamps.map(([path, d]) => (
+              <li key={path} title={`${path} · ${d}`}>
+                <span className="stamp" style={{ rotate: `${(path.length % 7) - 3}deg` }}>
+                  {path.split('/').pop()}
+                </span>
+                <span className="muted small">{d}</span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <>
+            <StampBook className="me-art" />
+            <p className="muted">{t('me.stampsNone')}</p>
+          </>
+        )}
+      </div>
+
+      <div className="me-card me-wide">
+        <h3>
+          {t('me.ach')}{' '}
+          <span className="muted small">
+            {t('me.achCount', { a: unlocked, b: me.achievements.length })}
+          </span>
+        </h3>
+        <ul className="me-ach">
+          {me.achievements.map((a) => (
+            <li key={a.id} className={a.unlockedOn ? 'got' : 'lock'}>
+              <Icon name={a.unlockedOn ? 'tick' : 'stamp'} size={20} />
+              <span>
+                {t(`ach.${a.id}` as Key)}
+                <small>{a.unlockedOn ?? <span className="sr-only">{t('me.tier.new')}</span>}</small>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <div className="me-card me-wide">
+        <h3>{t('me.settings')}</h3>
+        <div className="me-set">
+          <Seg
+            legend={t('me.goalUnit')}
+            value={blob.settings.goalUnit}
+            options={[
+              ['reviews', t('me.unitRev')],
+              ['min', t('me.unitMin')],
+            ]}
+            onChange={(goalUnit) => set({ goalUnit })}
+          />
+          <label className="num">
+            <span>{t('me.goalNum')}</span>
+            <input
+              type="number"
+              inputMode="numeric"
+              min={1}
+              max={240}
+              value={draft ?? blob.settings.goal}
+              onChange={(e) => {
+                setDraft(e.target.value)
+                const n = Math.round(Number(e.target.value))
+                if (e.target.value !== '' && n >= 1) set({ goal: n })
+              }}
+              onBlur={() => setDraft(null)}
+            />
+          </label>
+          <Seg
+            legend={t('me.sentence')}
+            value={blob.settings.sentence}
+            options={[
+              ['tap', t('me.sentTap')],
+              ['show', t('me.sentShow')],
+            ]}
+            onChange={(sentence) => set({ sentence })}
+          />
+          <Seg
+            legend={t('me.sound')}
+            value={blob.settings.sound ? 'on' : 'off'}
+            options={[
+              ['on', t('me.soundOn')],
+              ['off', t('me.soundOff')],
+            ]}
+            onChange={(v) => set({ sound: v === 'on' })}
+          />
+        </div>
+        {onChangePin && (
+          <div className="row">
+            <button className="btn" onClick={onChangePin}>
+              {t('pin.change')}
+            </button>
+          </div>
+        )}
+      </div>
+
+      {open && (
+        <KanjiSheet
+          card={open}
+          words={open.words.flatMap((id) => byId.get(id) ?? [])}
+          onClose={closeCard}
+        />
+      )}
+    </section>
+  )
+}

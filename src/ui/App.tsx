@@ -1,8 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import { settle } from '../lib/me'
+import { recordAnswer } from '../lib/stats'
+import { dayKey, goalNeed } from '../lib/streak'
+import { playSound } from '../lib/sound'
 import { loadDict } from '../lib/similar'
 import * as api from '../lib/api'
 import { clearSession, initUser } from '../lib/account'
-import type { Progress, Word } from '../lib/types'
+import type { Progress, Word, WordState } from '../lib/types'
 import { buildProgress, emptyQueue } from '../lib/session'
 import {
   loadDeck,
@@ -19,6 +23,10 @@ import { inScope } from '../lib/tree'
 import { Deck } from './Deck'
 import { Drill } from './Drill'
 import { Words } from './Words'
+import { Me } from './Me'
+import { Seal } from './Seal'
+import { useStatsSync } from './useStatsSync'
+import type { Key } from './i18n'
 import { Library } from './Library'
 import { Admin, AdminOnly, ShrinkConfirm } from './Admin'
 import { Login } from './Login'
@@ -33,10 +41,12 @@ import './account.css'
 
 // TODO i18n: move to a sync.* key (EN/JA)
 
-export type Screen = 'drill' | 'library' | 'words' | 'deck' | 'admin'
+export type Screen = 'drill' | 'library' | 'words' | 'me' | 'deck' | 'admin'
 /** Tabs offered per role. UI convenience only: the Worker enforces roles on every request. */
 export const navFor = (role: api.Role): Screen[] =>
-  role === 'admin' ? ['drill', 'library', 'words', 'deck', 'admin'] : ['drill', 'library', 'words']
+  role === 'admin'
+    ? ['drill', 'library', 'words', 'me', 'deck', 'admin']
+    : ['drill', 'library', 'words', 'me']
 
 // Library gets `readOnly` from another agent; typed optional here so this compiles before and after it lands
 const LibraryView = Library as unknown as ComponentType<
@@ -79,6 +89,36 @@ export function App() {
       signOut={signOut}
       onChangePin={() => setChanging(true)}
     />
+  )
+}
+
+type Toast = { id: string; ach?: string }
+/** Goal stamp and achievement toasts: one live region, gone after a few seconds. */
+function Toasts({ items, clear }: { items: Toast[]; clear: () => void }) {
+  const t = useT()
+  useEffect(() => {
+    if (!items.length) return
+    const id = window.setTimeout(clear, 3500)
+    return () => window.clearTimeout(id)
+  }, [items, clear])
+  return (
+    <div className="toasts" role="status" aria-live="polite">
+      {items.map((x) => (
+        <p className="toast" key={x.id} onClick={clear}>
+          {x.ach ? (
+            <>
+              <Icon name="tick" size={22} />
+              {t('drill.unlocked', { name: t(`ach.${x.ach}` as Key) })}
+            </>
+          ) : (
+            <>
+              <Seal className="land" />
+              {t('drill.goalDone')}
+            </>
+          )}
+        </p>
+      ))}
+    </div>
   )
 }
 
@@ -126,6 +166,49 @@ export function Main({
       .finally(() => setDictReady(true))
   }, [])
   const [scope, setScope] = useState<string[]>(loadScope)
+  const [focus, setFocus] = useState<Word[] | null>(null) // weak-words drill, not saved as scope
+  const stats = useStatsSync()
+  const settled = useMemo(
+    () => settle(deck, progress, stats.blob, new Date()),
+    [deck, progress, stats.blob],
+  )
+  const [toasts, setToasts] = useState<Toast[]>([])
+  const clearToasts = useCallback(() => setToasts([]), [])
+  const soundOn = stats.blob.settings.sound
+  const { update: updateStats, blob: statsBlob } = stats
+  // freezes, stamps and achievements settled by buildMe/settle are persisted once
+  useEffect(() => {
+    if (settled.blob !== statsBlob) updateStats((b) => (b === statsBlob ? settled.blob : b))
+  }, [settled, statsBlob, updateStats])
+  const doneToday = settled.streak.doneToday
+  const [today, setToday] = useState(() => dayKey(Date.now()))
+  /** Every answer: log it, settle against the new progress, toast what this sitting earned. */
+  const onAnswer = (correct: boolean, lastMs: number, after: WordState) => {
+    const next = recordAnswer(statsBlob, correct, Date.now(), lastMs)
+    const s = settle(deck, { ...progress, [after.id]: after }, next, new Date())
+    updateStats(() => s.blob)
+    setToday(dayKey(Date.now()))
+    const fresh = Object.keys(s.blob.ach).filter((k) => !(k in statsBlob.ach))
+    const goal = s.streak.doneToday && !doneToday
+    if (fresh.length || goal) {
+      setToasts((x) => [
+        ...x,
+        ...(goal ? [{ id: `goal-${today}` }] : []),
+        ...fresh.map((ach) => ({ id: `a-${ach}`, ach })),
+      ])
+      playSound(goal ? 'stamp' : 'unlock', soundOn)
+    }
+  }
+  const goalInfo = (() => {
+    const { goal, goalUnit } = statsBlob.settings
+    const d = statsBlob.daily[today]
+    return {
+      spent: goalUnit === 'reviews' ? (d?.n ?? 0) : Math.floor((d?.s ?? 0) / 60),
+      need: goalNeed(goal, settled.streak.comeback),
+      done: doneToday,
+      unit: goalUnit,
+    }
+  })()
 
   const nav = navFor(role)
   const shown: Screen = nav.includes(screen) ? screen : 'drill'
@@ -134,6 +217,7 @@ export function Main({
     setScope(s)
     saveScope(s)
     saveQueue(emptyQueue()) // the unlock batches restart for the new range
+    setFocus(null)
     setEpoch((e) => e + 1)
   }
   // server library -> local state + offline cache; progress is rebuilt from storage so nothing saved is lost
@@ -213,6 +297,11 @@ export function Main({
     () => buildProgress(scopedDeck, progress, new Date().toISOString()),
     [scopedDeck, progress],
   )
+  const drillDeck = focus ?? scopedDeck
+  const drillProgress = useMemo(
+    () => (focus ? buildProgress(focus, progress, new Date().toISOString()) : scopedProgress),
+    [focus, progress, scopedProgress],
+  )
   const sync = useProgressSync(progress, (m) => {
     saveProgress(m)
     setProgress(m)
@@ -226,7 +315,8 @@ export function Main({
   }
   const logout = async () => {
     // never wipe an unsynced tail silently; Cancel (default) stays signed in
-    if (!(await mayLogout(sync.flush, () => window.confirm(t('acct.lossWarn'))))) return
+    const flushAll = async () => (await sync.flush()) && (await stats.flush())
+    if (!(await mayLogout(flushAll, () => window.confirm(t('acct.lossWarn'))))) return
     await signOut()
     clearSession(me)
   }
@@ -277,8 +367,16 @@ export function Main({
               {t(role === 'admin' ? 'acct.role.admin' : 'acct.role.user')}
             </span>
           </span>
-          {(sync.unsynced > 0 || sync.state === 'failed') && (
-            <span className="unsynced" role="status" title={t('acct.unsynced')} aria-label={t('acct.unsynced')} />
+          {(sync.unsynced > 0 ||
+            sync.state === 'failed' ||
+            stats.unsynced ||
+            stats.state === 'failed') && (
+            <span
+              className="unsynced"
+              role="status"
+              title={t('acct.unsynced')}
+              aria-label={t('acct.unsynced')}
+            />
           )}
           <button className="tool" aria-label={t('acct.logout')} onClick={() => void logout()}>
             <span className="tool-long">{t('acct.logout')}</span>
@@ -351,7 +449,21 @@ export function Main({
         )}
         {shown === 'drill' && (
           <>
-            {scope.length > 0 && (
+            {focus && (
+              <p className="scope-note muted">
+                {t('drill.focus', { n: focus.length })}{' '}
+                <button
+                  className="linklike"
+                  onClick={() => {
+                    setFocus(null)
+                    setEpoch((e) => e + 1)
+                  }}
+                >
+                  {t('drill.focusEnd')}
+                </button>
+              </p>
+            )}
+            {!focus && scope.length > 0 && (
               <p className="scope-note muted">
                 {t('drill.scope', { n: scopedDeck.length })}{' '}
                 <button className="linklike" onClick={() => setScreen('library')}>
@@ -363,10 +475,15 @@ export function Main({
             {dictReady && (role === 'admin' || deck.length > 0) && (
               <Drill
                 key={epoch}
-                deck={scopedDeck}
-                progress={scopedProgress}
+                deck={drillDeck}
+                progress={drillProgress}
                 setProgress={updateProgress}
                 onDeck={() => setScreen('deck')}
+                onAnswer={onAnswer}
+                goal={goalInfo}
+                sentence={statsBlob.settings.sentence}
+                sound={soundOn}
+                ephemeral={!!focus}
               />
             )}
           </>
@@ -382,12 +499,20 @@ export function Main({
             readOnly={role !== 'admin'}
           />
         )}
-        {shown === 'words' && (
-          <Words
+        {shown === 'words' && <Words deck={deck} progress={progress} onReset={reset} />}
+        {shown === 'me' && (
+          <Me
             deck={deck}
             progress={progress}
-            onReset={reset}
-            onChangePin={role === 'admin' ? undefined : onChangePin}
+            blob={statsBlob}
+            update={updateStats}
+            onStart={() => setScreen('drill')}
+            onDrill={(ws) => {
+              setFocus(ws)
+              setEpoch((e) => e + 1)
+              setScreen('drill')
+            }}
+            onChangePin={onChangePin}
           />
         )}
         {shown === 'deck' && (
@@ -407,6 +532,7 @@ export function Main({
           />
         )}
       </main>
+      <Toasts items={toasts} clear={clearToasts} />
       <footer className="credits muted small">
         <a href="https://www.edrdg.org/jmdict/j_jmdict.html" rel="noopener">
           JMdict

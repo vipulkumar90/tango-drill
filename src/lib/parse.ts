@@ -34,7 +34,7 @@ function splitFields(line: string, delim: string): string[] {
     } else {
       while (i < line.length && line[i] !== delim) f += line[i++]
     }
-    out.push(f.trim())
+    out.push(f.trim().replace(/^'(?=[=+\-@])/, '')) // undo the export's formula guard
     i++ // skip delimiter
   }
   return out
@@ -155,6 +155,8 @@ export function parseDeck(text: string): ParseResult {
 
 /** RFC 4180 field quoting. */
 export function csvField(s: string): string {
+  s = s.replace(/\s*[\r\n]+\s*/g, ' ') // parseDeck is line based: a field never spans lines
+  if (/^[=+\-@]/.test(s)) s = "'" + s // spreadsheet formula injection guard; parseDeck strips it
   return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s
 }
 

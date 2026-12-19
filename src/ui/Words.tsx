@@ -9,11 +9,9 @@ interface Props {
   deck: Word[]
   progress: Progress
   onReset: () => void
-  /** Non-admins have no Admin tab, so Change PIN lives here. */
-  onChangePin?: () => void
 }
 
-export function Words({ deck, progress, onReset, onChangePin }: Props) {
+export function Words({ deck, progress, onReset }: Props) {
   const t = useT()
   const [ask, setAsk] = useState(false)
   const s = summary(deck, progress)
@@ -32,11 +30,6 @@ export function Words({ deck, progress, onReset, onChangePin }: Props) {
     return (
       <section className="panel empty">
         <p>{t('words.empty')}</p>
-        {onChangePin && (
-          <button className="btn" onClick={onChangePin}>
-            {t('pin.change')}
-          </button>
-        )}
       </section>
     )
 
@@ -116,13 +109,6 @@ export function Words({ deck, progress, onReset, onChangePin }: Props) {
           </button>
         )}
       </div>
-      {onChangePin && (
-        <div className="row">
-          <button className="btn" onClick={onChangePin}>
-            {t('pin.change')}
-          </button>
-        </div>
-      )}
     </section>
   )
 }

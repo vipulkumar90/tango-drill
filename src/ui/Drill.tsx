@@ -5,6 +5,7 @@ import { buildQuestion } from '../lib/question'
 import {
   allowedKinds,
   applyAnswer,
+  emptyQueue,
   newState,
   nextWordId,
   requeueMiss,
@@ -12,6 +13,7 @@ import {
   type Queue,
 } from '../lib/session'
 import { loadQueue, saveQueue } from '../lib/storage'
+import { playSound } from '../lib/sound'
 import { FaceView, Ruby, Sentence } from './Face'
 import { needlesFor } from './highlight'
 import { useT } from './i18n'
@@ -29,6 +31,13 @@ interface Props {
   progress: Progress
   setProgress: (p: Progress) => void
   onDeck: () => void
+  /** Called on every answer with the time (ms) of the previous answer or of mounting, for active-seconds. */
+  onAnswer?: (correct: boolean, lastMs: number, after: WordState) => void
+  goal?: { spent: number; need: number; done: boolean; unit: 'min' | 'reviews' }
+  sentence?: 'show' | 'tap'
+  sound?: boolean
+  /** Subset drill (weak words): the queue is kept in memory so the normal rounds are untouched. */
+  ephemeral?: boolean
 }
 
 /** Stops on the round rail: the last answers of this sitting. */
@@ -134,10 +143,41 @@ function Options({
   )
 }
 
-export function Drill({ deck, progress, setProgress, onDeck }: Props) {
+/** Example sentence: shown at once, or behind a tap (setting `sentence`). Remounted per question. */
+function SentenceView({ word, always }: { word: Word; always: boolean }) {
   const t = useT()
+  const [open, setOpen] = useState(always)
+  if (!open)
+    return (
+      <button className="btn sentence-btn" onClick={() => setOpen(true)}>
+        {t('drill.showSentence')}
+      </button>
+    )
+  return (
+    <p className="sentence jp" lang="ja">
+      <Sentence text={word.sentence!} needles={needlesFor(word.kanji, word.reading)} />
+    </p>
+  )
+}
+
+export function Drill({
+  deck,
+  progress,
+  setProgress,
+  onDeck,
+  onAnswer,
+  goal,
+  sentence = 'tap',
+  sound = true,
+  ephemeral,
+}: Props) {
+  const t = useT()
+  const lastRef = useRef(0)
+  useEffect(() => {
+    lastRef.current = Date.now()
+  }, [])
   const [session, setSession] = useState<{ cur: Cur | null; err: string; queue: Queue }>(() => {
-    const queue = loadQueue()
+    const queue = ephemeral ? emptyQueue() : loadQueue()
     try {
       if (!deck.length) return { cur: null, err: '', queue }
       const d = draw(deck, progress, queue)
@@ -163,7 +203,10 @@ export function Drill({ deck, progress, setProgress, onDeck }: Props) {
     const np = { ...progress, [after.id]: after }
     const nq = opt.correct ? queue : requeueMiss(queue, after.id, rng)
     setProgress(np)
-    saveQueue(nq)
+    if (!ephemeral) saveQueue(nq)
+    onAnswer?.(opt.correct, lastRef.current, after)
+    lastRef.current = Date.now()
+    playSound(opt.correct ? 'correct' : 'wrong', sound)
     setStats((s) => ({
       n: s.n + 1,
       ok: s.ok + (opt.correct ? 1 : 0),
@@ -250,6 +293,27 @@ export function Drill({ deck, progress, setProgress, onDeck }: Props) {
             return <i key={i} className={r === undefined ? 'stop' : r ? 'stop ok' : 'stop bad'} />
           })}
         </span>
+        {goal && (
+          <span
+            className="goalmini"
+            role="img"
+            aria-label={t('drill.goal', { a: goal.spent, b: goal.need })}
+          >
+            <svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">
+              <circle cx="50" cy="50" r="42" className="ring-track" />
+              <circle
+                cx="50"
+                cy="50"
+                r="42"
+                className={`ring-fill${goal.done ? ' done' : ''}`}
+                strokeDasharray={264}
+                strokeDashoffset={264 * (1 - (goal.done ? 1 : Math.min(1, goal.spent / goal.need)))}
+                transform="rotate(-90 50 50)"
+              />
+            </svg>
+            {goal.done ? <Icon name="tick" size={16} /> : `${goal.spent}/${goal.need}`}
+          </span>
+        )}
       </div>
 
       <div className="stage">
@@ -304,9 +368,11 @@ export function Drill({ deck, progress, setProgress, onDeck }: Props) {
                 )}
                 <WordCard w={word} before={st.furigana} after={after.furigana} />
                 {word.sentence && (
-                  <p className="sentence jp" lang="ja">
-                    <Sentence text={word.sentence} needles={needlesFor(word.kanji, word.reading)} />
-                  </p>
+                  <SentenceView
+                    key={`${queue.round}-${word.id}-${st.seen}`}
+                    word={word}
+                    always={sentence === 'show'}
+                  />
                 )}
               </>
             )}

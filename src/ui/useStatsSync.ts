@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import * as api from '../lib/api'
-import { mergeStats } from '../lib/stats'
+import { mergeStats, normalizeStats } from '../lib/stats'
 import type { StatsBlob } from '../lib/stats-types'
 import { loadStats, saveStats } from '../lib/storage'
 import type { SyncState } from './useProgressSync'
@@ -37,6 +37,8 @@ export function useStatsSync() {
     if (inflight.current) await inflight.current.catch(() => {})
     const go = async () => {
       try {
+        const clean = normalizeStats(latest.current) // drops future days / clamps updatedAt the server would refuse
+        if (JSON.stringify(clean) !== JSON.stringify(latest.current)) set(clean)
         const merged = mergeStats(latest.current, await api.stats())
         const sent = JSON.stringify(merged)
         const reply = await api.putStats(merged)

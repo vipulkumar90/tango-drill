@@ -187,7 +187,7 @@ describe('forced PIN change', () => {
     expect([...el.querySelectorAll('.tool')].some((b) => b.textContent === 'Change PIN')).toBe(
       false,
     )
-    await click([...el.querySelectorAll('.tab')].find((b) => b.textContent === 'Words')!)
+    await click([...el.querySelectorAll('.tab')].find((b) => b.textContent === 'Me')!)
     await click(btn('Change PIN'))
     expect(el.querySelector('input[name=currentPin]')).not.toBeNull()
     await click(btn('Cancel'))

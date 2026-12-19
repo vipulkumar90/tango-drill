@@ -8,9 +8,10 @@ import type { Progress } from '../lib/types'
 export type SyncState = 'syncing' | 'ok' | 'offline' | 'failed'
 const DELAY = 3000
 const RETRY = 30000
+const PULL_EVERY = 300_000 // GET /api/progress reads every row: only at start, on focus (5 min throttle) and on retry
 
 /**
- * Local-first: pull + merge on start and when the tab shows, debounced delta push after changes.
+ * Local-first: pull + merge on start and when the tab shows (throttled), debounced delta push (no pull) after changes.
  * `unsynced` = answered words not yet confirmed on the server (UI: dot when > 0 or state is failed).
  * `flush()` resolves true only when everything is confirmed (logout gate).
  */
@@ -24,14 +25,19 @@ export function useProgressSync(progress: Progress, apply: (merged: Progress) =>
   const timer = useRef(0)
   const inflight = useRef<Promise<boolean> | null>(null)
   const markRef = useRef(mark)
-  const runRef = useRef<() => Promise<boolean>>(async () => false)
+  const lastPull = useRef(0)
+  const runRef = useRef<(pull?: boolean) => Promise<boolean>>(async () => false)
 
-  const run = useCallback(async (): Promise<boolean> => {
+  const run = useCallback(async (pull = false): Promise<boolean> => {
     window.clearTimeout(timer.current)
     if (inflight.current) await inflight.current.catch(() => {})
     const go = async () => {
       try {
-        const remote = await api.progress()
+        let remote: Progress = {}
+        if (pull) {
+          remote = await api.progress()
+          lastPull.current = Date.now()
+        }
         const merged = mergeProgress(latest.current.progress, remote)
         if (JSON.stringify(merged) !== JSON.stringify(latest.current.progress))
           latest.current.apply(merged)
@@ -53,7 +59,7 @@ export function useProgressSync(progress: Progress, apply: (merged: Progress) =>
           status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429
         setState(refused ? 'failed' : 'offline')
         if (!refused && status !== 401)
-          timer.current = window.setTimeout(() => void runRef.current(), RETRY)
+          timer.current = window.setTimeout(() => void runRef.current(true), RETRY)
         return false
       }
     }
@@ -70,12 +76,13 @@ export function useProgressSync(progress: Progress, apply: (merged: Progress) =>
   }, [run])
 
   useEffect(() => {
-    timer.current = window.setTimeout(() => void run(), DELAY)
+    timer.current = window.setTimeout(() => void run(), DELAY) // push only
     return () => window.clearTimeout(timer.current)
   }, [progress, run])
   useEffect(() => {
-    const first = window.setTimeout(() => void run(), 0)
-    const vis = () => document.visibilityState === 'visible' && void run()
+    const first = window.setTimeout(() => void run(true), 0)
+    const vis = () =>
+      document.visibilityState === 'visible' && void run(Date.now() - lastPull.current > PULL_EVERY)
     document.addEventListener('visibilitychange', vis)
     return () => {
       window.clearTimeout(first)

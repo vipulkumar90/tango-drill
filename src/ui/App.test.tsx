@@ -24,6 +24,7 @@ function server(me: { id: string; name: string; role: string } | null, words = S
       if (url === '/api/auth/logout') return json(204)
       if (url === '/api/library') return json(200, { version: 1, words })
       if (url === '/api/progress') return json(200, { progress: {} })
+      if (url === '/api/stats') return json(200, { v: 1, daily: {}, settings: null })
       return json(404)
     }),
   )
@@ -83,7 +84,7 @@ describe('auth UI', () => {
   })
 
   it('a user sees no Deck or Admin tab; forcing the screen state shows nothing of them', async () => {
-    expect(navFor('user')).toEqual(['drill', 'library', 'words'])
+    expect(navFor('user')).toEqual(['drill', 'library', 'words', 'me'])
     server({ id: 'u1', name: 'Kid', role: 'user' })
     await mount(
       <Main me={{ id: 'u1', name: 'Kid', role: 'user' }} signOut={async () => {}} initial="deck" />,
@@ -113,7 +114,7 @@ describe('auth UI', () => {
   it('an admin gets Deck and Admin tabs plus name and role badge; a signed-in user sees a question', async () => {
     server({ id: 'a1', name: 'Boss', role: 'admin' })
     await mount(<App />)
-    expect(tabs()).toEqual(['Drill', 'Library', 'Words', 'Deck', 'Admin'])
+    expect(tabs()).toEqual(['Drill', 'Library', 'Words', 'Me', 'Deck', 'Admin'])
     expect(el.querySelector('.who')!.textContent).toContain('Boss')
     await act(async () => root!.unmount())
     server({ id: 'u1', name: 'Kid', role: 'user' })
@@ -121,7 +122,7 @@ describe('auth UI', () => {
     for (let i = 0; i < 100 && !el.querySelector('[role=radio]'); i++)
       await act(async () => void (await new Promise((r) => setTimeout(r, 100))))
     expect(el.querySelectorAll('[role=radio]').length).toBe(4)
-    expect(tabs().length).toBe(3)
+    expect(tabs().length).toBe(4)
   }, 20000)
 
   it('logout calls the server, returns to login and clears the user caches', async () => {
@@ -162,7 +163,7 @@ describe('auth UI', () => {
     )
     await mount(<App />)
     expect(el.querySelector('.badge.offline')?.textContent).toBe('Offline')
-    expect(tabs().length).toBe(3)
+    expect(tabs().length).toBe(4)
     expect(el.querySelector('input[name=pin]')).toBeNull()
     await act(async () => root!.unmount())
 
@@ -190,6 +191,6 @@ describe('auth UI', () => {
     await act(async () => void window.dispatchEvent(new Event('online')))
     await settle()
     expect(el.querySelector('.badge.offline')).toBeNull()
-    expect(tabs().length).toBe(3)
+    expect(tabs().length).toBe(4)
   })
 })

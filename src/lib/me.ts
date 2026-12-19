@@ -47,6 +47,10 @@ export function settle(
   return { blob: b, cards, streak }
 }
 
+export interface InsightKey {
+  key: string
+  vars: Record<string, string | number>
+}
 const MILESTONES = [7, 30, 100]
 export function buildMe(
   library: Word[],
@@ -77,28 +81,57 @@ export function buildMe(
 
   // insights: first 3 that apply; each has a number and an action, none blames the learner
   const ins: string[] = []
+  const keys: InsightKey[] = [] // same order as `ins`: i18n key + vars so the UI can translate
+  const add = (text: string, key: string, vars: InsightKey['vars']) => {
+    ins.push(text)
+    keys.push({ key, vars })
+  }
   if (streak.comeback)
-    ins.push(
+    add(
       `Welcome back. A goal of ${need} ${goalUnit === 'min' ? 'minutes' : 'reviews'} today restarts your streak.`,
+      goalUnit === 'min' ? 'insight.comebackMin' : 'insight.comebackRev',
+      { n: need },
     )
   if (leeches.length >= 3)
-    ins.push(`${leeches.length} words keep slipping. Five minutes on them now saves twenty later.`)
+    add(
+      `${leeches.length} words keep slipping. Five minutes on them now saves twenty later.`,
+      'insight.leech',
+      {
+        n: leeches.length,
+      },
+    )
   if (forecast[1]! >= 20)
-    ins.push(`Tomorrow has ${forecast[1]} reviews due. Doing 10 now makes it lighter.`)
+    add(
+      `Tomorrow has ${forecast[1]} reviews due. Doing 10 now makes it lighter.`,
+      'insight.tomorrow',
+      {
+        n: forecast[1]!,
+      },
+    )
   const next = MILESTONES.find((m) => m > streak.streak && m - streak.streak <= 2)
   if (next && streak.streak > 0)
-    ins.push(
+    add(
       `${next - streak.streak} more ${next - streak.streak === 1 ? 'day' : 'days'} to a ${next}-day streak.`,
+      'insight.streak',
+      { n: next - streak.streak, m: next },
     )
   const close = chapterProgress(library, progress)
     .filter((c) => !c.earned && c.total - c.known <= 3 && c.known > 0)
     .sort((a, b) => a.total - a.known - (b.total - b.known) || (a.path < b.path ? -1 : 1))[0]
   if (close)
-    ins.push(
+    add(
       `${close.total - close.known} more Known ${close.total - close.known === 1 ? 'word' : 'words'} earn the ${close.path} stamp.`,
+      'insight.stamp',
+      { n: close.total - close.known, path: close.path },
     )
   if (stage.due > 0)
-    ins.push(`${stage.due} words are due. Reviewing them is what moves words towards Mastered.`)
+    add(
+      `${stage.due} words are due. Reviewing them is what moves words towards Mastered.`,
+      'insight.due',
+      {
+        n: stage.due,
+      },
+    )
 
   return {
     blob, // persist this when it differs from the input (freezes, stamps, achievements)
@@ -107,6 +140,7 @@ export function buildMe(
     coverageByLevel: coverageByLevel(library, progress),
     leeches,
     insights: ins.slice(0, 3),
+    insightKeys: keys.slice(0, 3),
     streak,
     xp,
     level: xp.level,

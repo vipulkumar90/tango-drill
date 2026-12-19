@@ -8,5 +8,5 @@ export const withSettings = (
   nowMs: number,
 ): StatsBlob => ({
   ...blob,
-  settings: cleanSettings({ ...blob.settings, ...patch, updatedAt: nowMs }, blob.settings),
+  settings: cleanSettings({ ...blob.settings, ...patch, updatedAt: nowMs }, blob.settings, nowMs),
 })

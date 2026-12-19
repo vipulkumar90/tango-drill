@@ -8,3 +8,8 @@ Credit text (show in the app's about/credits):
 > This app uses the JMdict/EDICT, KANJIDIC and KRADFILE files of the Electronic Dictionary Research and Development Group (https://www.edrdg.org), under CC BY-SA 4.0 (https://www.edrdg.org/edrdg/licence.html). Kanji phonetic and homonym additions by Uros O. (kanjium, https://github.com/mifunetoshiro/kanjium, CC BY-SA 4.0). KanjiVG by Ulrich Apel, CC BY-SA 3.0.
 
 Rebuild: `node scripts/build-kanji-cards.mjs <raw>` (kanji-cards.json), `node scripts/build-dict.mjs <raw>` then `node scripts/build-neighbours.mjs <raw>`. Kanji similarity uses only scripts/data/kanji-E.json (see kanji-E.README.md).
+
+
+## Sound credits
+
+`public/sounds/*.mp3` are Kenney interface/impact/UI audio (https://kenney.nl, CC0), obtained through soundcn (https://github.com/kapishdima/soundcn, MIT). No attribution required; credited as a courtesy. Fonts in `public/fonts/` are subsets of Zen Kaku Gothic New and Dela Gothic One (SIL OFL 1.1).

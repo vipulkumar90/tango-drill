@@ -96,7 +96,7 @@ export function recordAnswer(
   const t = new Date(now).getTime()
   const gap = lastMs && t > lastMs ? Math.min(30, (t - lastMs) / 1000) : 0
   const d = blob.daily[k] ?? { n: 0, c: 0, s: 0 }
-  const next = { n: d.n + 1, c: d.c + (correct ? 1 : 0), s: Math.round((d.s + gap) * 10) / 10 }
+  const next = { n: d.n + 1, c: d.c + (correct ? 1 : 0), s: Math.round(d.s + gap) } // integer: the server stores whole seconds
   return prune({ ...blob, daily: { ...blob.daily, [k]: next } })
 }
 
@@ -110,7 +110,16 @@ const unionEarliest = (a: Record<string, DayKey>, b: Record<string, DayKey>) => 
   for (const [k, v] of Object.entries(b)) if (!(k in o) || v < o[k]!) o[k] = v
   return o
 }
-/** Offline / two devices: per-day max, settings by updatedAt (tie keeps `a`), unions. */
+/** Newer updatedAt wins; a tie goes to the larger JSON so the result never depends on argument order. */
+const pickSettings = (a: Settings, b: Settings) =>
+  b.updatedAt !== a.updatedAt
+    ? b.updatedAt > a.updatedAt
+      ? b
+      : a
+    : JSON.stringify(b) > JSON.stringify(a)
+      ? b
+      : a
+/** Offline / two devices: per-day max, settings by updatedAt (tie: larger JSON), unions. */
 export function mergeStats(a: StatsBlob, b: StatsBlob): StatsBlob {
   const daily: StatsBlob['daily'] = {}
   for (const k of new Set([...Object.keys(a.daily), ...Object.keys(b.daily)]))
@@ -118,14 +127,31 @@ export function mergeStats(a: StatsBlob, b: StatsBlob): StatsBlob {
   return prune({
     v: 1,
     daily,
-    settings: b.settings.updatedAt > a.settings.updatedAt ? b.settings : a.settings,
+    settings: pickSettings(a.settings, b.settings),
     freezeUsed: [...new Set([...a.freezeUsed, ...b.freezeUsed])].sort(),
     stamps: unionEarliest(a.stamps, b.stamps),
     ach: unionEarliest(a.ach, b.ach),
   })
 }
 /** Keep the last 400 days and stay under 64 KB (drops the oldest days first). */
-export function prune(blob: StatsBlob): StatsBlob {
+const MAX_STAMPS = 500 // same caps as the Worker, or its PUT would refuse the whole blob
+const MAX_ACH = 30
+const MAX_FREEZE = 800
+const newest = (r: Record<string, DayKey>, n: number): Record<string, DayKey> =>
+  Object.keys(r).length <= n
+    ? r
+    : Object.fromEntries(
+        Object.entries(r)
+          .sort((x, y) => (x[1] < y[1] ? 1 : x[1] > y[1] ? -1 : 0))
+          .slice(0, n),
+      )
+export function prune(b: StatsBlob): StatsBlob {
+  const blob = {
+    ...b,
+    stamps: newest(b.stamps, MAX_STAMPS),
+    ach: newest(b.ach, MAX_ACH),
+    freezeUsed: b.freezeUsed.slice(-MAX_FREEZE),
+  }
   let days = Object.keys(blob.daily).sort()
   const size = (d: string[]) =>
     JSON.stringify({ ...blob, daily: Object.fromEntries(d.map((k) => [k, blob.daily[k]])) }).length
@@ -145,49 +171,63 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
 const DAY_RX = /^\d{4}-\d{2}-\d{2}$/
 const clamp = (v: unknown, lo: number, hi: number, d: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d
-export const cleanSettings = (v: unknown, base: Settings = DEFAULT_SETTINGS): Settings => {
+export const cleanSettings = (
+  v: unknown,
+  base: Settings = DEFAULT_SETTINGS,
+  now: number = Date.now(),
+): Settings => {
   const o = isObj(v) ? v : {}
   return {
     goalUnit: o.goalUnit === 'min' || o.goalUnit === 'reviews' ? o.goalUnit : base.goalUnit,
     goal: Math.round(clamp(o.goal, 1, 240, base.goal)),
     sentence: o.sentence === 'show' || o.sentence === 'tap' ? o.sentence : base.sentence,
     sound: typeof o.sound === 'boolean' ? o.sound : base.sound,
-    updatedAt: clamp(o.updatedAt, 0, Number.MAX_SAFE_INTEGER, 0),
+    updatedAt: Math.floor(clamp(o.updatedAt, 0, now, 0)),
   }
 }
-const cleanDays = (v: unknown): Record<string, DayKey> => {
+const cleanDays = (v: unknown, max: DayKey): Record<string, DayKey> => {
   const o: Record<string, DayKey> = {}
   if (isObj(v))
     for (const [k, d] of Object.entries(v))
-      if (k !== '__proto__' && typeof d === 'string' && DAY_RX.test(d)) o[k] = d
+      if (
+        k !== '__proto__' &&
+        typeof d === 'string' &&
+        DAY_RX.test(d) &&
+        d <= max &&
+        k.length <= 400
+      )
+        o[k] = d
   return o
 }
 /** Anything (localStorage, server reply, old `{v:1,daily:{},settings:null}`) -> a valid blob. */
-export function normalizeStats(raw: unknown): StatsBlob {
+export function normalizeStats(raw: unknown, now: number = Date.now()): StatsBlob {
   if (!isObj(raw)) return emptyBlob()
+  const max = dayKey(now + 86_400_000) // a clock once set forward must not leave future days the Worker refuses
   const daily: StatsBlob['daily'] = {}
   if (isObj(raw.daily))
     for (const [k, d] of Object.entries(raw.daily)) {
-      if (!DAY_RX.test(k) || !isObj(d)) continue
+      if (!DAY_RX.test(k) || k > max || !isObj(d)) continue
       const n = Math.round(clamp(d.n, 0, 20000, 0))
       daily[k] = {
         n,
         c: Math.min(n, Math.round(clamp(d.c, 0, 20000, 0))),
-        s: clamp(d.s, 0, 86400, 0),
+        s: Math.round(clamp(d.s, 0, 86400, 0)),
       }
     }
   return prune({
     v: 1,
     daily,
-    settings: cleanSettings(raw.settings),
+    settings: cleanSettings(raw.settings, DEFAULT_SETTINGS, now),
     freezeUsed: Array.isArray(raw.freezeUsed)
       ? [
           ...new Set(
-            raw.freezeUsed.filter((k): k is string => typeof k === 'string' && DAY_RX.test(k)),
+            raw.freezeUsed.filter(
+              (k): k is string => typeof k === 'string' && DAY_RX.test(k) && k <= max,
+            ),
           ),
         ].sort()
       : [],
-    stamps: cleanDays(raw.stamps),
-    ach: cleanDays(raw.ach),
+    stamps: cleanDays(raw.stamps, max),
+    ach: cleanDays(raw.ach, max),
   })
 }

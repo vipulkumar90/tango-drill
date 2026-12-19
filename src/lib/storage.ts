@@ -149,11 +149,12 @@ export function loadProgress(): Progress {
   if (!isObj(v)) return out
   for (const [id, s] of Object.entries(v)) {
     if (
+      id !== '__proto__' &&
       isObj(s) &&
       s.id === id &&
       typeof s.furigana === 'boolean' &&
       num(s.streak) &&
-      num(s.box) &&
+      Number.isInteger(s.box) &&
       (s.box as number) >= 1 &&
       (s.box as number) <= 5 &&
       str(s.dueAt) &&

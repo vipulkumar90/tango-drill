@@ -30,7 +30,12 @@ const COOKIE = 'td_session'
 export const reply = (status: number, body: unknown = { error: status }, extra: HeadersInit = {}) =>
   new Response(JSON.stringify(body), {
     status,
-    headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...extra },
+    headers: {
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
+      ...extra,
+    },
   })
 export const fail = (status: number, error: string, extra?: HeadersInit) =>
   reply(status, { error }, extra)

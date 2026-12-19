@@ -46,7 +46,7 @@ function dayKey(v: unknown, maxDay: string): v is string {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v
 }
 const pathKey = (k: string) =>
-  k.length >= 1 && k.length <= 200 && [...k].every((ch) => ch.charCodeAt(0) > 31 && ch !== '\x7f')
+  k.length >= 1 && k.length <= 400 && [...k].every((ch) => ch.charCodeAt(0) > 31 && ch !== '\x7f')
 
 /** Strict shape check; returns a clean null-prototype-safe copy or null. Days beyond today+2 are refused (time zones). */
 export function parseStats(v: unknown, now = Date.now()): StatsBlob | null {
@@ -54,21 +54,24 @@ export function parseStats(v: unknown, now = Date.now()): StatsBlob | null {
     return null
   if (v.v !== 1 || !isObj(v.daily) || !isObj(v.stamps) || !isObj(v.ach)) return null
   if (!Array.isArray(v.freezeUsed) || v.freezeUsed.length > KEEP_DAYS * 2) return null
-  const maxDay = iso(now + 2 * DAY_MS).slice(0, 10)
+  const maxDay = '9999-12-31'
+  const lastDay = iso(now + 2 * DAY_MS).slice(0, 10) // later days (a clock set forward) are dropped, not refused
   const out = emptyStats()
   const dk = Object.entries(v.daily)
   if (dk.length > KEEP_DAYS * 2) return null
   const daily = Object.create(null) as StatsBlob['daily']
   for (const [k, e] of dk) {
     if (!dayKey(k, maxDay) || !isObj(e) || !sameKeys(e, ['n', 'c', 's'])) return null
-    if (!int(e.n, 0, 20000) || !int(e.c, 0, e.n) || !int(e.s, 0, 86400)) return null
-    daily[k] = { n: e.n, c: e.c, s: e.s }
+    if (k > lastDay) continue
+    if (!int(e.n, 0, 20000) || !int(e.c, 0, e.n)) return null
+    if (typeof e.s !== 'number' || !(e.s >= 0 && e.s <= 86400)) return null
+    daily[k] = { n: e.n, c: e.c, s: Math.floor(e.s) } // whole seconds; older clients sent decimals
   }
   out.daily = daily
   const fz = new Set<string>()
   for (const d of v.freezeUsed) {
     if (!dayKey(d, maxDay)) return null
-    fz.add(d)
+    if (d <= lastDay) fz.add(d)
   }
   out.freezeUsed = [...fz].sort()
   for (const [name, src, max, okKey] of [
@@ -80,7 +83,7 @@ export function parseStats(v: unknown, now = Date.now()): StatsBlob | null {
     const dst = Object.create(null) as Record<string, string>
     for (const [k, d] of ent) {
       if (!okKey(k) || !dayKey(d, maxDay)) return null
-      dst[k] = d
+      if (d <= lastDay) dst[k] = d
     }
     out[name] = dst
   }
@@ -93,7 +96,7 @@ export function parseStats(v: unknown, now = Date.now()): StatsBlob | null {
       (s.sentence !== 'show' && s.sentence !== 'tap') ||
       typeof s.sound !== 'boolean' ||
       !int(s.goal, 1, 500) ||
-      !int(s.updatedAt, 0, now + DAY_MS)
+      !int(s.updatedAt, 0, Number.MAX_SAFE_INTEGER)
     )
       return null
     out.settings = {
@@ -101,13 +104,13 @@ export function parseStats(v: unknown, now = Date.now()): StatsBlob | null {
       goal: s.goal,
       sentence: s.sentence,
       sound: s.sound,
-      updatedAt: s.updatedAt,
+      updatedAt: Math.min(s.updatedAt, now), // a clock set forward must not pin settings forever
     }
   }
   return out
 }
 
-/** Per-day max of each field, settings by newer updatedAt (tie: `a`), unions, earliest date for stamps/ach, last 400 days. */
+/** Per-day max of each field, settings by newer updatedAt (tie: larger JSON), unions, earliest date for stamps/ach, last 400 days. */
 export function mergeStats(a: StatsBlob, b: StatsBlob): StatsBlob {
   const daily = Object.create(null) as StatsBlob['daily']
   for (const src of [a.daily, b.daily])
@@ -131,7 +134,16 @@ export function mergeStats(a: StatsBlob, b: StatsBlob): StatsBlob {
   return {
     v: 1,
     daily: { ...days },
-    settings: !sa ? sb : !sb ? sa : sb.updatedAt > sa.updatedAt ? sb : sa,
+    settings:
+      !sa || !sb
+        ? (sa ?? sb)
+        : sb.updatedAt !== sa.updatedAt
+          ? sb.updatedAt > sa.updatedAt
+            ? sb
+            : sa
+          : JSON.stringify(sb) > JSON.stringify(sa)
+            ? sb
+            : sa,
     freezeUsed: [...new Set([...a.freezeUsed, ...b.freezeUsed])].sort().slice(-KEEP_DAYS),
     stamps: early(a.stamps, b.stamps),
     ach: early(a.ach, b.ach),

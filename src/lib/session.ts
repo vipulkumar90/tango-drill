@@ -73,6 +73,8 @@ export interface Queue {
   order: string[]
   round: number
   unlocked: number
+  /** a word missed on the last card of a round: the next round must not open with it */
+  skip?: string
 }
 export const emptyQueue = (): Queue => ({ order: [], round: 0, unlocked: 0 })
 
@@ -128,12 +130,15 @@ export function nextWordId(
       .sort((a, b) => a.k - b.k)
       .map((x) => x.id)
     order = [...due, ...fresh, ...rest]
+    if (q.skip && order[0] === q.skip && order.length > 1)
+      [order[0], order[1]] = [order[1]!, order[0]!]
   }
   return { id: order[0]!, queue: { order: order.slice(1), round, unlocked } }
 }
 
 /** After a miss: show the word again 3-5 cards later in this round. */
 export function requeueMiss(q: Queue, id: string, rng: Rng): Queue {
+  if (!q.order.length) return { ...q, skip: id } // last card: the next round (due first) serves it, just not first
   const at = Math.min(q.order.length, 3 + Math.floor(rng() * 3))
   const order = [...q.order]
   order.splice(at, 0, id)

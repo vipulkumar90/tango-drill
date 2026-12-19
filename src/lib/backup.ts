@@ -20,7 +20,19 @@ const onlyKeys = (o: Record<string, unknown>, keys: string[]) =>
   Object.keys(o).every((k) => keys.includes(k))
 
 const WORD_KEYS = ['id', 'kanji', 'reading', 'meaning', 'sentence', 'path', 'tags', 'mtime']
-const STATE_KEYS = ['id', 'furigana', 'streak', 'box', 'dueAt', 'seen', 'correct', 'miss', 'lastAt']
+const STATE_KEYS = [
+  'id',
+  'furigana',
+  'streak',
+  'box',
+  'dueAt',
+  'seen',
+  'correct',
+  'miss',
+  'lastAt',
+  'd',
+  'dl',
+]
 
 const isTime = (v: unknown): v is string => str(v) && Number.isFinite(Date.parse(v))
 /** Same rules the CSV paste enforces: a kanji field with no markup or control chars, a kana reading, a meaning. */
@@ -60,7 +72,10 @@ function validState(s: unknown, id: string): boolean {
     num(s.seen) &&
     num(s.correct) &&
     num(s.miss) &&
-    (s.lastAt === undefined || str(s.lastAt))
+    (s.lastAt === undefined || str(s.lastAt)) &&
+    (s.d === undefined ||
+      (Number.isInteger(s.d) && (s.d as number) >= 0 && (s.d as number) <= 100_000)) &&
+    (s.dl === undefined || (str(s.dl) && /^\d{4}-\d\d-\d\d$/.test(s.dl)))
   )
 }
 

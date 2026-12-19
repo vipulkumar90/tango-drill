@@ -21,6 +21,14 @@ Open the Deck tab and paste a table with four columns: kanji, hiragana, English 
 
 To build a deck from a book page, photograph it and send it to ChatGPT with the prompt from the "Copy ChatGPT prompt" button. It asks for a TSV in one code block, one word per line, no header or commentary.
 
+## New in P9
+
+- **New look**: calmer palette, Dela Gothic One for the prompt word and brand, Zen Kaku Gothic New for text, hanko-style seal. Fonts are small self-hosted subsets (about 400 KB for everything, loaded lazily with a system Japanese fallback for rare kanji).
+- **Safety**: library history with typed-confirmation restore, a confirm step before a shrinking upload, full JSON backup, and undo.
+- **Stats and goals**: your progress, streaks and daily goals.
+- **Kanji cards**: meanings and readings for JLPT kanji.
+- **Sound**: short soft effects for right, wrong, stamp, level-up and unlock, with a mute toggle (off-able, never autoplays).
+
 ## Level, Book and Chapter
 
 Every word is filed as Level > Book > Chapter (for example N3 > Book 1 > Chap 2) plus free tags. When you save words, pick the place with dropdowns: Level (N5 to N1, fixed), then Book (an existing one, or "Add new book"), then Chapter (existing or new). A CSV with `level,book,chapter,tags` header columns files each word by itself (Export CSV writes those columns). The Library tab always shows N5 to N1, even empty levels, with a progress bar per node. Tick levels, books, chapters or tags and press "Drill these"; nothing ticked drills everything. Admins can Edit a node: move or rename it (moving onto an existing chapter merges), set tags, or delete its words. Words without a place sit in Inbox.
@@ -48,8 +56,10 @@ Look-alike options come from a precomputed table (`src/data/neighbours.bin`, top
 
 This app uses the JMdict/EDICT, KANJIDIC and KRADFILE files of the Electronic Dictionary Research and Development Group (https://www.edrdg.org), under CC BY-SA 4.0 (https://www.edrdg.org/edrdg/licence.html). Kanji phonetic and homonym additions by Uros O. (kanjium, https://github.com/mifunetoshiro/kanjium, CC BY-SA 4.0). KanjiVG by Ulrich Apel, CC BY-SA 3.0. The derived data is released under CC BY-SA 4.0, see `data/LICENSE-DATA.md`.
 
+Sound effects: five short CC0 sounds by Kenney (https://kenney.nl), picked via soundcn (https://github.com/kapishdima/soundcn, MIT), in `public/sounds/`. Fonts: Zen Kaku Gothic New and Dela Gothic One (SIL OFL), subset by `scripts/subset-fonts.py`.
+
 Rebuild with `node scripts/build-dict.mjs <raw folder>` (word list) and `node scripts/build-neighbours.mjs <raw folder with jm/ and kd/>` (neighbour table).
 
 ## Tech
 
-Vite, React 19, TypeScript (strict), Vitest, Zen Kaku Gothic New via @fontsource. Storage keys are prefixed `td-`.
+Vite, React 19, TypeScript (strict), Vitest, self-hosted font subsets. Storage keys are prefixed `td-`.
