@@ -22,6 +22,7 @@ import { Words } from './Words'
 import { Library } from './Library'
 import { Admin, AdminOnly } from './Admin'
 import { Login } from './Login'
+import { ChangePin } from './ChangePin'
 import { useAccount } from './useAccount'
 import { useProgressSync } from './useProgressSync'
 import { useT } from './i18n'
@@ -40,7 +41,8 @@ const LibraryView = Library as unknown as ComponentType<
 
 export function App() {
   const t = useT()
-  const { session, signIn, signOut } = useAccount()
+  const { session, signIn, signOut, changePin } = useAccount()
+  const [changing, setChanging] = useState(false) // voluntary change-PIN screen
   if (session.state === 'loading')
     return (
       <p className="login muted" role="status">
@@ -48,7 +50,32 @@ export function App() {
       </p>
     )
   if (session.state === 'out') return <Login onSubmit={signIn} />
-  return <Main key={session.me.id} me={session.me} offline={session.offline} signOut={signOut} />
+  const { me } = session
+  // gate: while the PIN is admin-issued nothing else is reachable (the server enforces it too)
+  if (me.mustChangePin || changing)
+    return (
+      <ChangePin
+        forced={!!me.mustChangePin}
+        onSubmit={async (c, n) => {
+          await changePin(c, n)
+          setChanging(false)
+        }}
+        onLogout={() => {
+          setChanging(false)
+          void signOut().then(() => clearSession(me))
+        }}
+        onCancel={me.mustChangePin ? undefined : () => setChanging(false)}
+      />
+    )
+  return (
+    <Main
+      key={me.id}
+      me={me}
+      offline={session.offline}
+      signOut={signOut}
+      onChangePin={() => setChanging(true)}
+    />
+  )
 }
 
 export function Main({
@@ -56,11 +83,13 @@ export function Main({
   offline,
   signOut,
   initial,
+  onChangePin,
 }: {
   me: api.Me
   offline?: boolean
   signOut: () => Promise<void>
   initial?: Screen
+  onChangePin?: () => void
 }) {
   const t = useT()
   const role = me.role
@@ -222,6 +251,24 @@ export function Main({
               {t(role === 'admin' ? 'acct.role.admin' : 'acct.role.user')}
             </span>
           </span>
+          {onChangePin && (
+            <button className="tool" aria-label={t('pin.change')} onClick={onChangePin}>
+              <span className="tool-long">{t('pin.change')}</span>
+              <svg
+                className="tool-ico"
+                width="20"
+                height="20"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2"
+                aria-hidden="true"
+              >
+                <circle cx="8" cy="15" r="4" />
+                <path d="M11 12l9-9M16 7l3 3" />
+              </svg>
+            </button>
+          )}
           <button className="tool" aria-label={t('acct.logout')} onClick={() => void logout()}>
             <span className="tool-long">{t('acct.logout')}</span>
             <svg
@@ -343,7 +390,7 @@ export function Main({
             <Deck deck={deck} setDeck={setDeck} onDone={() => setScreen('drill')} />
           </AdminOnly>
         )}
-        {shown === 'admin' && <Admin role={role} deck={deck} onChange={commit} />}
+        {shown === 'admin' && <Admin role={role} meId={me.id} deck={deck} onChange={commit} />}
       </main>
       <footer className="credits muted small">
         <a href="https://www.edrdg.org/jmdict/j_jmdict.html" rel="noopener">

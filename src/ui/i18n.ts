@@ -1,3 +1,4 @@
+import { useMemo } from 'react'
 import { useLang } from './prefs'
 
 export const en = {
@@ -26,6 +27,38 @@ export const en = {
     'This browser holds a deck from before accounts. Upload it as the shared library?',
   'acct.migrateBtn': 'Upload my local deck',
   'acct.migrateNo': 'Not now',
+  'pin.title': 'Choose your own PIN',
+  'pin.forcedLead': 'This PIN was given to you. Choose your own PIN to continue.',
+  'pin.voluntaryLead': 'Choose a new PIN. Your other devices will be signed out.',
+  'pin.current': 'Current PIN',
+  'pin.new': 'New PIN',
+  'pin.repeat': 'Repeat new PIN',
+  'pin.show': 'Show PINs',
+  'pin.hide': 'Hide PINs',
+  'pin.hints': 'Your new PIN must be:',
+  'pin.h.length': 'At least 10 characters, or 3 words like maple-train-ocean',
+  'pin.h.chars': 'Letters and digits only (dashes and spaces are fine)',
+  'pin.h.distinct': 'At least 5 different characters',
+  'pin.h.digits': 'Not only digits, unless 12 or longer',
+  'pin.h.differs': 'Different from your current PIN',
+  'pin.h.easy': 'Not easy to guess: no names, "password" or runs like 12345678',
+  'pin.mismatch': 'The two new PINs do not match.',
+  'pin.save': 'Save new PIN',
+  'pin.saving': 'Saving...',
+  'pin.cancel': 'Cancel',
+  'pin.weak':
+    'That PIN is not allowed: too short or too easy to guess (common words and names are blocked). Try three random words, like maple-train-ocean.',
+  'pin.format': 'Use letters and digits only (dashes and spaces are fine), 10 to 64 characters.',
+  'pin.unavailable': 'That PIN cannot be used. Choose another one.',
+  'pin.tooMany': 'Too many PIN changes today. Try again tomorrow.',
+  'pin.useChange': 'Use Change PIN for your own account.',
+  'pin.wrongCurrent': 'Current PIN is wrong.',
+  'pin.conflict': 'Another change was in progress. Try again.',
+  'pin.h.run': 'No run of 6 or more in a row, like ABCDEF or 123456',
+  'pin.change': 'Change PIN',
+  'admin.pinTemp': 'Temporary PIN: the user must choose their own at first login.',
+  'admin.saved': 'I saved it',
+  'admin.mustSave': 'Copy it or press "I saved it" to close. It cannot be shown again.',
   'admin.users': 'Users',
   'admin.name': 'Name',
   'admin.role': 'Role',
@@ -213,6 +246,39 @@ export const ja: Record<Key, string> = {
     'このブラウザにアカウント導入前のデッキがあります。共有ライブラリとしてアップロードしますか？',
   'acct.migrateBtn': 'このデッキをアップロード',
   'acct.migrateNo': '今はしない',
+  'pin.title': '自分のPINを決める',
+  'pin.forcedLead': 'このPINは発行されたものです。続けるには自分のPINを決めてください。',
+  'pin.voluntaryLead': '新しいPINを決めてください。他の端末はログアウトされます。',
+  'pin.current': '現在のPIN',
+  'pin.new': '新しいPIN',
+  'pin.repeat': '新しいPIN（確認）',
+  'pin.show': 'PINを表示',
+  'pin.hide': 'PINを隠す',
+  'pin.hints': '新しいPINの条件:',
+  'pin.h.length': '10文字以上、または maple-train-ocean のように3つの単語',
+  'pin.h.chars': '英字と数字のみ（ハイフンとスペースは使えます）',
+  'pin.h.distinct': '5種類以上の異なる文字',
+  'pin.h.digits': '数字だけは不可（12文字以上なら可）',
+  'pin.h.differs': '現在のPINと違うもの',
+  'pin.h.easy': '推測されにくいこと: 名前、「password」、12345678のような連続は不可',
+  'pin.mismatch': '2つの新しいPINが一致しません。',
+  'pin.save': '新しいPINを保存',
+  'pin.saving': '保存中...',
+  'pin.cancel': 'キャンセル',
+  'pin.weak':
+    'そのPINは使えません（短すぎるか推測されやすいです）。maple-train-ocean のように3つの単語をつなげてみてください。',
+  'pin.format': '英字と数字のみ（ハイフンとスペースは可）、10〜64文字で入力してください。',
+  'pin.unavailable': 'そのPINは使えません。別のPINにしてください。',
+  'pin.tooMany': '今日はPINの変更回数が上限です。明日もう一度お試しください。',
+  'pin.useChange': '自分のアカウントでは「PINを変更」を使ってください。',
+  'pin.wrongCurrent': '現在のPINが違います。',
+  'pin.conflict': '別の変更が進行中でした。もう一度お試しください。',
+  'pin.h.run': '6文字以上の連続は不可（ABCDEF、123456など）',
+  'pin.change': 'PINを変更',
+  'admin.pinTemp': '仮PIN: 本人が最初のログインで自分のPINを決める必要があります。',
+  'admin.saved': '保存しました',
+  'admin.mustSave':
+    'コピーするか「保存しました」を押すと閉じられます。もう一度表示することはできません。',
   'admin.users': 'ユーザー',
   'admin.name': '名前',
   'admin.role': '役割',
@@ -404,5 +470,6 @@ export function translate(
 
 export function useT(): TFn {
   const [lang] = useLang()
-  return (key, vars) => translate(lang, key, vars)
+  // stable per language: effects that list `t` as a dependency must not re-run on every render
+  return useMemo<TFn>(() => (key, vars) => translate(lang, key, vars), [lang])
 }

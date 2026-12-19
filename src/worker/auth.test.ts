@@ -2,6 +2,7 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
 import worker, { ipKey, type Env } from './index'
+import { checkPin } from './pin-policy'
 import { makeDb } from './testing'
 
 const ORIGIN = 'https://t.example'
@@ -78,11 +79,17 @@ async function world() {
   const w = setup()
   const adminPin = await boot(w)
   const admin = await login(w, adminPin)
+  w.raw.exec('UPDATE users SET must_change_pin = 0') // bootstrap admin starts temporary; test as a settled admin
   const u1 = await mkUser(w, admin, 'Alice')
   const u2 = await mkUser(w, admin, 'Bob')
   const dis = await mkUser(w, admin, 'Dora')
   const exp = await mkUser(w, admin, 'Eve')
   const victim = await mkUser(w, admin, 'Vic')
+  const mc = await mkUser(w, admin, 'Mia')
+  w.raw.exec('UPDATE users SET must_change_pin = 0') // everyone but Mia is past the first-login step
+  w.raw.exec(`UPDATE users SET must_change_pin = 1 WHERE id IN ('${mc.id}', '${victim.id}')`)
+  w.raw.exec(`UPDATE users SET must_change_pin = 0 WHERE id = '${victim.id}'`)
+  const mustChange = await login(w, mc.pin)
   const user = await login(w, u1.pin)
   const other = await login(w, u2.pin)
   const disabled = await login(w, dis.pin)
@@ -94,7 +101,21 @@ async function world() {
   for (const id of ['w1', `w'1`])
     w.raw.prepare("INSERT INTO words VALUES (?, 'k', 'あ', 'm', '', NULL, NULL, NULL)").run(id)
   const tampered = user.slice(0, -1) + (user.endsWith('A') ? 'B' : 'A')
-  return { ...w, admin, user, other, disabled, expired, tampered, victim, adminPin, u1, u2 }
+  return {
+    ...w,
+    mc,
+    mustChange,
+    admin,
+    user,
+    other,
+    disabled,
+    expired,
+    tampered,
+    victim,
+    adminPin,
+    u1,
+    u2,
+  }
 }
 
 const goodState = {
@@ -108,41 +129,51 @@ const goodState = {
   miss: 0,
   lastAt: '2026-12-19T00:00:00.000Z',
 }
-const ROLES = ['anonymous', 'user', 'admin', 'disabled', 'expired', 'tampered', 'other'] as const
+const ROLES = [
+  'anonymous',
+  'user',
+  'admin',
+  'disabled',
+  'expired',
+  'tampered',
+  'other',
+  'mustChange',
+] as const
 
 describe('role matrix', () => {
   // [method, path(victim id placeholder :v), body, expected status per ROLES order]
   const rows: [string, string, unknown, number[]][] = [
-    ['GET', '/api/me', undefined, [401, 200, 200, 401, 401, 401, 200]],
-    ['GET', '/api/library', undefined, [401, 200, 200, 401, 401, 401, 200]],
-    ['GET', '/api/progress', undefined, [401, 200, 200, 401, 401, 401, 200]],
-    ['PUT', '/api/progress', { progress: {} }, [401, 200, 200, 401, 401, 401, 200]],
-    ['POST', '/api/auth/logout', undefined, [204, 204, 204, 204, 204, 204, 204]],
-    ['POST', '/api/auth/login', { pin: 'AAAAA-AAAAA' }, [401, 401, 401, 401, 401, 401, 401]],
+    ['GET', '/api/me', undefined, [401, 200, 200, 401, 401, 401, 200, 200]],
+    ['GET', '/api/library', undefined, [401, 200, 200, 401, 401, 401, 200, 403]],
+    ['GET', '/api/progress', undefined, [401, 200, 200, 401, 401, 401, 200, 403]],
+    ['PUT', '/api/progress', { progress: {} }, [401, 200, 200, 401, 401, 401, 200, 403]],
+    ['POST', '/api/auth/logout', undefined, [204, 204, 204, 204, 204, 204, 204, 204]],
+    ['POST', '/api/auth/login', { pin: 'AAAAA-AAAAA' }, [401, 401, 401, 401, 401, 401, 401, 401]],
     [
       'POST',
       '/api/auth/bootstrap',
       { token: TOKEN, name: 'Zed' },
-      [404, 404, 404, 404, 404, 404, 404],
+      [404, 404, 404, 404, 404, 404, 404, 404],
     ],
-    ['GET', '/api/admin/users', undefined, [401, 403, 200, 401, 401, 401, 403]],
+    ['GET', '/api/admin/users', undefined, [401, 403, 200, 401, 401, 401, 403, 403]],
     [
       'POST',
       '/api/admin/users',
       { name: 'Newbie', role: 'user' },
-      [401, 403, 200, 401, 401, 401, 403],
+      [401, 403, 200, 401, 401, 401, 403, 403],
     ],
-    ['POST', '/api/admin/users/:v/reset-pin', undefined, [401, 403, 200, 401, 401, 401, 403]],
-    ['POST', '/api/admin/users/:v/disable', undefined, [401, 403, 200, 401, 401, 401, 403]],
-    ['POST', '/api/admin/users/:v/enable', undefined, [401, 403, 200, 401, 401, 401, 403]],
-    ['GET', '/api/admin/audit', undefined, [401, 403, 200, 401, 401, 401, 403]],
+    ['POST', '/api/admin/users/:v/reset-pin', undefined, [401, 403, 200, 401, 401, 401, 403, 403]],
+    ['POST', '/api/admin/users/:v/disable', undefined, [401, 403, 200, 401, 401, 401, 403, 403]],
+    ['POST', '/api/admin/users/:v/enable', undefined, [401, 403, 200, 401, 401, 401, 403, 403]],
+    ['GET', '/api/admin/audit', undefined, [401, 403, 200, 401, 401, 401, 403, 403]],
     [
       'PUT',
       '/api/admin/library',
       { baseVersion: 0, words: [] },
-      [401, 403, 200, 401, 401, 401, 403],
+      [401, 403, 200, 401, 401, 401, 403, 403],
     ],
-    ['GET', '/api/admin/nope', undefined, [401, 403, 404, 401, 401, 401, 403]],
+    ['POST', '/api/auth/change-pin', {}, [401, 400, 400, 401, 401, 401, 400, 400]],
+    ['GET', '/api/admin/nope', undefined, [401, 403, 404, 401, 401, 401, 403, 403]],
   ]
   for (const [method, path, body, want] of rows) {
     it(`${method} ${path}`, async () => {
@@ -397,11 +428,13 @@ describe('users', () => {
     const w = setup()
     const p = await boot(w)
     const a = await login(w, p)
+    w.raw.exec('UPDATE users SET must_change_pin = 0')
     const me = (await call(w.env, '/api/me', { cookie: a })).json
     const r = await call(w.env, `/api/admin/users/${me.id}/disable`, { method: 'POST', cookie: a })
     expect(r.status).toBe(409)
     expect((await call(w.env, '/api/me', { cookie: a })).status).toBe(200)
     const a2 = await mkUser(w, a, 'Second', 'admin')
+    w.raw.exec('UPDATE users SET must_change_pin = 0')
     const c2 = await login(w, a2.pin, '2.2.2.2')
     expect(
       (await call(w.env, `/api/admin/users/${me.id}/disable`, { method: 'POST', cookie: c2 }))
@@ -475,7 +508,7 @@ describe('users', () => {
     expect((await call(w.env, '/api/progress', { cookie: w.user })).json.progress[word.id]).toEqual(
       st,
     )
-    expect(w.raw.prepare('SELECT COUNT(*) c FROM users').get()).toEqual({ c: 7 })
+    expect(w.raw.prepare('SELECT COUNT(*) c FROM users').get()).toEqual({ c: 8 })
   })
 })
 
@@ -761,5 +794,258 @@ describe('audit', () => {
     ]
     for (const { h } of hashes) expect(blob).not.toContain(h)
     for (const c of [w.admin, w.user, w.other]) expect(blob).not.toContain(c.split('=')[1]!)
+  })
+})
+
+describe('P8 choose your own PIN', () => {
+  const post = (w: { env: Env }, cookie: string, body: unknown, o: Opts = {}) =>
+    call(w.env, '/api/auth/change-pin', { method: 'POST', cookie, body, ...o })
+  const NEW = 'maple-train-ocean'
+
+  it('policy table', () => {
+    const ok = [NEW, 'K7mQ9xT2pL', 'Tr0ub4dor77x', 'blue horse battery staple', 'x7k2-m9p4-q3z8']
+    for (const p of ok) expect(checkPin(p, 'Alice', 'OLDPIN123X'), p).toBeNull()
+    const weak = [
+      'Ab1',
+      'AAAAAAAAAA',
+      '12345678',
+      '1234567890',
+      'ABCDEFGH',
+      'QWERTYUI',
+      'PASSWORD',
+      'ADMIN123',
+      'TANGODRILL',
+      'alice-2024-x',
+      'ecilA9x8z7',
+      'MAPLE-TRAIN-OCEAN-X'.slice(0, 7), // 7 chars
+      'abcde'.repeat(13), // 65 chars
+      'MAPLETRAINOCEAN', // equals current
+      'K7mQ9xT2p', // 9 chars: min is 10
+      'letmein123',
+      'iloveyou99',
+      'sakura2024',
+      'NARUTO2024',
+      'tokyotokyo',
+      'Passw0rdPass1', // leet-speak
+      'welcome1234',
+    ]
+    for (const p of weak) expect(checkPin(p, 'Alice', 'MAPLETRAINOCEAN')?.error, p).toBe('weak_pin')
+    for (const p of [
+      'maple_train!ocean',
+      'maple/train',
+      'パスワードですよ12345',
+      'ıııııııııııı', // dotless i upper-cases to I
+      'straßenbahn1', // ß upper-cases to SS
+      'ſſſſſſſſſſſſ',
+      'ﬁnd-this-pin1',
+      'maple\u00a0train-ocean', // NBSP is not ASCII whitespace
+    ])
+      expect(checkPin(p, 'Alice', 'X')?.error, p).toBe('bad_pin_format')
+  })
+
+  it('happy path: old PIN dies, new logs in, other sessions revoked, current kept', async () => {
+    const w = await world()
+    const second = await login(w, w.mc.pin, '6.1.1.1')
+    expect((await post(w, w.mustChange, { currentPin: w.mc.pin, newPin: NEW })).status).toBe(204)
+    expect((await call(w.env, '/api/me', { cookie: w.mustChange })).json).toMatchObject({
+      name: 'Mia',
+      mustChangePin: false,
+    })
+    expect((await call(w.env, '/api/me', { cookie: second })).status).toBe(401)
+    expect((await call(w.env, '/api/library', { cookie: w.mustChange })).status).toBe(200)
+    const bad = await call(w.env, '/api/auth/login', {
+      method: 'POST',
+      body: { pin: w.mc.pin },
+      ip: '6.1.1.2',
+    })
+    expect(bad.status).toBe(401)
+    const r = await call(w.env, '/api/auth/login', {
+      method: 'POST',
+      body: { pin: NEW.toUpperCase() },
+      ip: '6.1.1.3',
+    })
+    expect(r.status).toBe(200)
+    expect(r.json.mustChangePin).toBe(false)
+    const dump = JSON.stringify(w.raw.prepare('SELECT * FROM audit').all())
+    expect(dump).toContain('user.change_pin')
+    for (const p of [w.mc.pin.replace('-', ''), 'MAPLETRAINOCEAN', NEW]) {
+      expect(dump).not.toContain(p)
+      expect(seen.join('\n')).not.toContain(p)
+    }
+    // other users' sessions are untouched
+    expect((await call(w.env, '/api/me', { cookie: w.user })).status).toBe(200)
+  })
+
+  it('wrong currentPin: 401, counts toward the login lockout, even the right one is then 429', async () => {
+    const w = await world()
+    const ip = '6.2.2.2'
+    for (let i = 0; i < 5; i++)
+      expect(
+        (await post(w, w.mustChange, { currentPin: 'AAAAA-AAAAA', newPin: NEW }, { ip })).status,
+      ).toBe(401)
+    const r = await post(w, w.mustChange, { currentPin: w.mc.pin, newPin: NEW }, { ip })
+    expect(r.status).toBe(429)
+    expect(
+      (await call(w.env, '/api/auth/login', { method: 'POST', body: { pin: w.u1.pin }, ip }))
+        .status,
+    ).toBe(429) // login shares the same budget
+    expect(w.raw.prepare('SELECT must_change_pin m FROM users WHERE id = ?').get(w.mc.id)).toEqual({
+      m: 1,
+    })
+  })
+
+  it('policy errors are 400 with a hint; another user PIN is pin_unavailable; nothing changes', async () => {
+    const w = await world()
+    const weak = await post(w, w.mustChange, { currentPin: w.mc.pin, newPin: '12345678' })
+    expect(weak.status).toBe(400)
+    expect(weak.json).toMatchObject({ error: 'weak_pin', hint: expect.any(String) })
+    const fmt = await post(w, w.mustChange, { currentPin: w.mc.pin, newPin: 'abc_defgh!' })
+    expect(fmt.json.error).toBe('bad_pin_format')
+    const taken = await post(w, w.mustChange, { currentPin: w.mc.pin, newPin: w.u2.pin })
+    expect(taken.status).toBe(400)
+    expect(taken.json).toEqual({ error: 'pin_unavailable' })
+    expect((await call(w.env, '/api/me', { cookie: w.mustChange })).json.mustChangePin).toBe(true)
+    expect((await post(w, w.mustChange, { currentPin: w.mc.pin, newPin: 5 })).status).toBe(400)
+    expect((await post(w, w.mustChange, { currentPin: w.mc.pin, newPin: NEW, x: 1 })).status).toBe(
+      400,
+    )
+    // after a policy failure the same session can still succeed
+    expect((await post(w, w.mustChange, { currentPin: w.mc.pin, newPin: NEW })).status).toBe(204)
+  })
+
+  it('two parallel change-pin calls: exactly one wins', async () => {
+    const w = await world()
+    const rs = await Promise.all([
+      post(w, w.mustChange, { currentPin: w.mc.pin, newPin: 'first-pin-wins-1' }),
+      post(w, w.mustChange, { currentPin: w.mc.pin, newPin: 'second-pin-wins-2' }),
+    ])
+    expect(rs.map((r) => r.status).sort()).toEqual([204, 409])
+    const winner = rs[0]!.status === 204 ? 'first-pin-wins-1' : 'second-pin-wins-2'
+    const loser = rs[0]!.status === 204 ? 'second-pin-wins-2' : 'first-pin-wins-1'
+    await login(w, winner, '6.3.3.1')
+    expect(
+      (
+        await call(w.env, '/api/auth/login', {
+          method: 'POST',
+          body: { pin: loser },
+          ip: '6.3.3.2',
+        })
+      ).status,
+    ).toBe(401)
+  })
+
+  it('needs a session and an Origin', async () => {
+    const w = await world()
+    const body = { currentPin: w.mc.pin, newPin: NEW }
+    expect((await post(w, '', body)).status).toBe(401)
+    expect((await post(w, w.tampered, body)).status).toBe(401)
+    expect((await post(w, w.mustChange, body, { origin: 'https://evil.example' })).status).toBe(403)
+    expect((await post(w, w.mustChange, body, { origin: null })).status).toBe(403)
+    expect((await call(w.env, '/api/auth/change-pin', { cookie: w.user })).status).toBe(405)
+  })
+
+  it('create, reset and bootstrap set must_change; self reset is refused; flags are exposed', async () => {
+    const w = setup()
+    const pin = await boot(w)
+    const flag = (name: string) =>
+      (
+        w.raw.prepare('SELECT must_change_pin m FROM users WHERE name = ?').get(name) as {
+          m: number
+        }
+      ).m
+    expect(flag('Boss')).toBe(1)
+    const l = await call(w.env, '/api/auth/login', { method: 'POST', body: { pin } })
+    expect(l.json.mustChangePin).toBe(true)
+    // temporary admin: gate blocks admin routes until the PIN is changed
+    expect((await call(w.env, '/api/admin/users', { cookie: l.cookie })).json).toEqual({
+      error: 'must_change_pin',
+    })
+    await post(w, l.cookie, { currentPin: pin, newPin: 'river-owns-this-pin' })
+    const admin = l.cookie
+    const u = await mkUser(w, admin, 'Kai')
+    expect(flag('Kai')).toBe(1)
+    w.raw.exec('UPDATE users SET must_change_pin = 0')
+    const r = await call(w.env, `/api/admin/users/${u.id}/reset-pin`, {
+      method: 'POST',
+      cookie: admin,
+    })
+    expect(r.status).toBe(200)
+    expect(flag('Kai')).toBe(1)
+    const me = (await call(w.env, '/api/me', { cookie: admin })).json
+    const self = await call(w.env, `/api/admin/users/${me.id}/reset-pin`, {
+      method: 'POST',
+      cookie: admin,
+    })
+    expect(self.status).toBe(400)
+    expect(self.json).toEqual({ error: 'use_change_pin' })
+    expect(me).toMatchObject({ role: 'admin', mustChangePin: false })
+  })
+})
+
+describe('P8 security fixes', () => {
+  const post = (w: { env: Env }, cookie: string, body: unknown, o: Opts = {}) =>
+    call(w.env, '/api/auth/change-pin', { method: 'POST', cookie, body, ...o })
+  const lg = (w: { env: Env }, pin: string, ip: string) =>
+    call(w.env, '/api/auth/login', { method: 'POST', body: { pin }, ip })
+
+  it('4th successful change in 24h is 429 too_many_changes; the first (forced) change works', async () => {
+    const w = await world()
+    let cur = w.mc.pin
+    for (let i = 1; i <= 3; i++) {
+      const next = `cap-test-pin-${i}-zq`
+      expect((await post(w, w.mustChange, { currentPin: cur, newPin: next })).status).toBe(204)
+      cur = next
+    }
+    const r = await post(w, w.mustChange, { currentPin: cur, newPin: 'cap-test-pin-4-zq' })
+    expect(r.status).toBe(429)
+    expect(r.json).toEqual({ error: 'too_many_changes' })
+    // rows older than 24 h stop counting
+    w.raw.exec('DROP TRIGGER audit_no_update')
+    w.raw.exec("UPDATE audit SET at = '2000-01-01T00:00:00.000Z' WHERE action = 'user.change_pin'")
+    expect(
+      (await post(w, w.mustChange, { currentPin: cur, newPin: 'cap-test-pin-4-zq' })).status,
+    ).toBe(204)
+  })
+
+  it('pin_unavailable collisions spend the lockout budget: 5 collisions, then 429 for change-pin and login', async () => {
+    const w = await world()
+    const ip = '7.1.1.1'
+    for (let i = 0; i < 5; i++) {
+      const r = await post(w, w.mustChange, { currentPin: w.mc.pin, newPin: w.u2.pin }, { ip })
+      expect(r.json).toEqual({ error: 'pin_unavailable' })
+    }
+    expect(
+      (await post(w, w.mustChange, { currentPin: w.mc.pin, newPin: w.u2.pin }, { ip })).status,
+    ).toBe(429)
+    expect((await lg(w, w.u1.pin, ip)).status).toBe(429)
+  })
+
+  it('probing candidate PINs cannot reach an existing PIN without the cap or lockout', async () => {
+    const w = await world()
+    let cur = w.mc.pin
+    const answers: number[] = []
+    for (const cand of [
+      'probe-one-aaa1',
+      'probe-two-bbb2',
+      'probe-three-ccc3',
+      'probe-four-ddd4',
+      w.u2.pin,
+    ]) {
+      const r = await post(w, w.mustChange, { currentPin: cur, newPin: cand }, { ip: '7.2.2.2' })
+      answers.push(r.status)
+      if (r.status === 204) cur = cand
+      expect(r.json?.error).not.toBe('pin_unavailable')
+    }
+    expect(answers).toEqual([204, 204, 204, 429, 429])
+  })
+
+  it('non-ASCII login counts as a failed attempt and never matches an ASCII PIN', async () => {
+    const w = await world()
+    const ip = '7.3.3.3'
+    for (let i = 0; i < 5; i++) expect((await lg(w, 'ıııııııııı', ip)).status).toBe(401)
+    expect((await lg(w, w.u1.pin, ip)).status).toBe(429)
+    expect((await lg(w, w.u1.pin.replace(/I/g, 'ı').replace(/S/g, 'ſ'), '7.3.3.4')).status).toBe(
+      w.u1.pin.includes('I') || w.u1.pin.includes('S') ? 401 : 200,
+    )
   })
 })

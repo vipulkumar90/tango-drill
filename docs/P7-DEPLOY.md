@@ -19,6 +19,14 @@ Run from `D:\Project\Claude\tango-drill`. Never paste the secrets into a file or
 7. Log in in the browser with that PIN, open Admin, create the other users' PINs.
 8. The legacy `/api/sync` route and the `TD_SYNC` KV binding are removed from the Worker (`/api/sync/*` now 404s). The old KV namespace can be deleted in the Cloudflare dashboard (Workers & Pages > KV) once Cosmic's old data is no longer needed.
 
+## P8 upgrade (migration 0002: choose your own PIN)
+Order matters: apply the migration BEFORE deploying the new Worker (the new code reads `must_change_pin`).
+1. `npx wrangler d1 migrations apply tango-drill --remote` (applies `0002_must_change_pin.sql`; column defaults to 0, so existing users are not forced).
+2. `npm run deploy`
+3. One-off, force the existing admin to choose their own PIN at next login:
+   `npx wrangler d1 execute tango-drill --remote --command "UPDATE users SET must_change_pin=1 WHERE role='admin'"`
+New users, reset PINs and a freshly bootstrapped admin get `must_change_pin=1` automatically.
+
 Local check without cloud: `npm test` (uses an in-memory SQLite shim and the real migration file).
 
 ## Login lockout and recovery
@@ -26,4 +34,13 @@ Local check without cloud: `npm test` (uses an in-memory SQLite shim and the rea
 - Locked requests answer 429 and write nothing (no audit row, no attempt row). Failed logins also prune `login_attempts` rows older than 1 day.
 - If the admin is ever locked out, clear the counters (no redeploy needed):
   `npx wrangler d1 execute tango-drill --remote --command "DELETE FROM login_attempts"`
-- Recommended: add a Cloudflare rate-limiting rule on `/api/auth/*` (e.g. 20 requests/min per IP, action Block) so floods are stopped before they reach the Worker or D1.
+- The site-wide cap (300 failures / 15 min) can be reached by an attacker with many IPv6 /64s or a proxy pool, locking everyone out repeatably. Mitigate it at the edge (required before public use):
+
+### Cloudflare rate-limiting rule on /api/auth/*
+1. Cloudflare dashboard > the zone (or Workers route) > Security > WAF > Rate limiting rules > Create rule.
+2. Name `tango-auth`. If incoming requests match: URI Path starts with `/api/auth/`.
+3. Characteristics: IP. Rate: 10 requests per 1 minute. Action: Block, duration 10 minutes.
+4. Deploy. Check: 11 quick `POST /api/auth/login` from one IP should return Cloudflare's 429 page before the Worker.
+
+Recovery if everyone is locked out (no redeploy):
+`npx wrangler d1 execute tango-drill --remote --command "DELETE FROM login_attempts"`

@@ -33,14 +33,34 @@ export const clearLegacyProgress = () => void localStorage.removeItem(K.progress
 const LIB_KEY = 'td-lib'
 const SESSION_KEY = 'td-session'
 /** Last confirmed {id,name,role}: only decides which UI to show while offline; the Worker enforces everything. */
-export function loadSession(): { id: string; name: string; role: 'admin' | 'user' } | null {
+export function loadSession(): {
+  id: string
+  name: string
+  role: 'admin' | 'user'
+  mustChangePin?: boolean
+} | null {
   const v = read(SESSION_KEY)
   return isObj(v) && str(v.id) && str(v.name) && (v.role === 'admin' || v.role === 'user')
-    ? { id: v.id as string, name: v.name as string, role: v.role }
+    ? {
+        id: v.id as string,
+        name: v.name as string,
+        role: v.role,
+        ...(v.mustChangePin === true && { mustChangePin: true }),
+      }
     : null
 }
-export const saveSession = (m: { id: string; name: string; role: string }) =>
-  write(SESSION_KEY, { id: m.id, name: m.name, role: m.role })
+export const saveSession = (m: {
+  id: string
+  name: string
+  role: string
+  mustChangePin?: boolean
+}) =>
+  write(SESSION_KEY, {
+    id: m.id,
+    name: m.name,
+    role: m.role,
+    ...(m.mustChangePin && { mustChangePin: true }),
+  })
 export function clearSessionCache(): void {
   try {
     localStorage.removeItem(SESSION_KEY)

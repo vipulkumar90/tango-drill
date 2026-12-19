@@ -49,6 +49,13 @@ export function useAccount() {
       offline.current = false
       setS({ state: 'out' })
     })
+    api.setMustChangeHandler(() =>
+      setS((c) =>
+        c.state === 'in' && !c.me.mustChangePin
+          ? { ...c, me: { ...c.me, mustChangePin: true } }
+          : c,
+      ),
+    )
     check()
     const retry = () => offline.current && check()
     const vis = () => document.visibilityState === 'visible' && retry()
@@ -65,6 +72,13 @@ export function useAccount() {
     offline.current = false
     setS({ state: 'in', me, offline: false })
   }, [])
+  /** Server keeps this session on a successful change, so no re-login. */
+  const changePin = useCallback(async (currentPin: string, newPin: string) => {
+    await api.changePin(currentPin, newPin)
+    const cached = loadSession()
+    if (cached) saveSession({ ...cached, mustChangePin: false })
+    setS((c) => (c.state === 'in' ? { ...c, me: { ...c.me, mustChangePin: false } } : c))
+  }, [])
   const signOut = useCallback(async () => {
     clearSessionCache()
     offline.current = false
@@ -75,5 +89,5 @@ export function useAccount() {
     }
     setS({ state: 'out' })
   }, [])
-  return { session: s, signIn, signOut }
+  return { session: s, signIn, signOut, changePin }
 }

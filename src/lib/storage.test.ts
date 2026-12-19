@@ -4,6 +4,8 @@ import {
   loadDeck,
   loadProgress,
   loadQueue,
+  loadSession,
+  saveSession,
   resetProgress,
   saveDeck,
   saveProgress,
@@ -47,6 +49,12 @@ describe('storage', () => {
     localStorage.setItem('td-progress', '{"x":{"id":"y"}}')
     expect(loadDeck()).toEqual([])
     expect(loadProgress()).toEqual({})
+  })
+  it('session cache carries mustChangePin only when true', () => {
+    saveSession({ id: 'u', name: 'N', role: 'user' })
+    expect(loadSession()).toEqual({ id: 'u', name: 'N', role: 'user' })
+    saveSession({ id: 'u', name: 'N', role: 'user', mustChangePin: true })
+    expect(loadSession()?.mustChangePin).toBe(true)
   })
   it('quota error returns false and does not throw', () => {
     const spy = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {

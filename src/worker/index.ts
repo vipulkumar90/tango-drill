@@ -1,5 +1,6 @@
 import { parseSnapshot } from '../lib/backup'
 import type { Progress, Word } from '../lib/types'
+import { checkPin, normPin } from './pin-policy'
 
 export interface Env {
   DB: D1Database
@@ -17,6 +18,7 @@ const REFRESH_AFTER = 3_600_000
 const CAP_LIBRARY = 4_000_000
 const CAP_PROGRESS = 512_000
 const CAP_SMALL = 8_192
+const MAX_PIN_CHANGES = 3 // successful change-pin per user per rolling 24 h: stops using it as a PIN-existence oracle
 const MAX_LIB_WORDS = 20_000
 const MAX_PROGRESS_ROWS = 20_000
 const AUDIT_TARGET_MAX = 120
@@ -63,8 +65,7 @@ function newPin() {
   return out
 }
 const showPin = (p: string) => p.slice(0, 5) + '-' + p.slice(5)
-const normPin = (s: string) => s.trim().replace(/-/g, '').toUpperCase()
-const PIN_RE = /^[A-Z2-7]{10}$/
+const PIN_RE = /^[A-Z0-9]{8,64}$/ // server-made (10 of A-Z2-7) and chosen PINs
 function newToken() {
   const b = crypto.getRandomValues(new Uint8Array(32))
   return btoa(String.fromCharCode(...b))
@@ -80,6 +81,7 @@ interface AuthUser {
   id: string
   name: string
   role: Role
+  mustChangePin: boolean
 }
 interface Ctx {
   req: Request
@@ -188,12 +190,19 @@ async function auth(c: Ctx): Promise<AuthUser | null> {
   const now = Date.now()
   const row = await run(
     c,
-    `SELECT u.id, u.name, u.role, s.created_at, s.last_seen_at FROM sessions s
+    `SELECT u.id, u.name, u.role, u.must_change_pin, s.created_at, s.last_seen_at FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ? AND s.expires_at > ? AND u.disabled = 0`,
     th,
     iso(now),
-  ).first<{ id: string; name: string; role: Role; created_at: string; last_seen_at: string }>()
+  ).first<{
+    id: string
+    name: string
+    role: Role
+    must_change_pin: number
+    created_at: string
+    last_seen_at: string
+  }>()
   if (!row) return null
   if (now - Date.parse(row.last_seen_at) > REFRESH_AFTER) {
     const exp = Math.min(now + SESSION_IDLE, Date.parse(row.created_at) + SESSION_MAX)
@@ -206,7 +215,12 @@ async function auth(c: Ctx): Promise<AuthUser | null> {
     ).run()
     c.setCookie = cookieStr(m[1]!, Math.max(1, Math.floor((exp - now) / 1000)))
   }
-  c.user = { id: row.id, name: row.name, role: row.role }
+  c.user = {
+    id: row.id,
+    name: row.name,
+    role: row.role,
+    mustChangePin: row.must_change_pin === 1,
+  }
   return c.user
 }
 
@@ -283,8 +297,8 @@ async function insertUser(
     try {
       const r = await run(
         c,
-        `INSERT INTO users (id, name, role, pin_hash, disabled, created_at)
-         SELECT ?, ?, ?, ?, 0, ? WHERE ? = 0 OR NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')`,
+        `INSERT INTO users (id, name, role, pin_hash, disabled, created_at, must_change_pin)
+         SELECT ?, ?, ?, ?, 0, ?, 1 WHERE ? = 0 OR NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin')`,
         id,
         name,
         role,
@@ -326,7 +340,12 @@ async function bootstrap(c: Ctx) {
   if (!name) return fail(400, 'bad_name')
   const r = await insertUser(c, name, 'admin', true)
   if (r === 'none' || r === 'name') return fail(404, 'not_found')
-  await audit(c, 'bootstrap', true, name, { id: r.id, name, role: 'admin' })
+  await audit(c, 'bootstrap', true, name, {
+    id: r.id,
+    name,
+    role: 'admin',
+    mustChangePin: true,
+  })
   return reply(200, { pin: r.pin })
 }
 
@@ -340,19 +359,20 @@ async function login(c: Ctx) {
     await audit(c, 'login.fail', false, null, null)
     return fail(401, 'invalid')
   }
-  if (typeof b.pin !== 'string' || b.pin.length > 40) return bad()
+  if (typeof b.pin !== 'string' || b.pin.length > 100) return bad()
   const pin = normPin(b.pin)
   if (!PIN_RE.test(pin)) return bad()
   const h = await hmac(c.env.PIN_PEPPER, pin)
   const u = await run(
     c,
-    'SELECT id, name, role, pin_hash FROM users WHERE pin_hash = ? AND disabled = 0',
+    'SELECT id, name, role, pin_hash, must_change_pin FROM users WHERE pin_hash = ? AND disabled = 0',
     h,
   ).first<{
     id: string
     name: string
     role: Role
     pin_hash: string
+    must_change_pin: number
   }>()
   if (!u || !safeEq(u.pin_hash, h)) return bad()
   const token = newToken()
@@ -372,7 +392,12 @@ async function login(c: Ctx) {
     run(c, 'DELETE FROM login_attempts WHERE at < ?', iso(now - 6 * LOGIN_WINDOW)),
   ])
   await recordAttempt(c, true)
-  const user: AuthUser = { id: u.id, name: u.name, role: u.role }
+  const user: AuthUser = {
+    id: u.id,
+    name: u.name,
+    role: u.role,
+    mustChangePin: u.must_change_pin === 1,
+  }
   await audit(c, 'login.ok', true, null, user)
   return reply(200, user, { 'set-cookie': cookieStr(token, SESSION_IDLE / 1000) })
 }
@@ -386,6 +411,71 @@ async function logout(c: Ctx) {
     await run(c, 'DELETE FROM sessions WHERE token_hash = ?', await sha256(m[1]!)).run()
   if (u) await audit(c, 'logout', true)
   c.setCookie = cookieStr('', 0)
+  return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } })
+}
+
+async function changePin(c: Ctx) {
+  const lk = await locked(c)
+  if (lk) return lk
+  const b = await jsonBody(c, CAP_SMALL, ['currentPin', 'newPin'])
+  if (b instanceof Response) return b
+  if (
+    typeof b.currentPin !== 'string' ||
+    typeof b.newPin !== 'string' ||
+    b.currentPin.length > 100 ||
+    b.newPin.length > 100
+  )
+    return fail(400, 'bad_body')
+  const u = c.user!
+  const cur = normPin(b.currentPin)
+  const row = await run(c, 'SELECT pin_hash FROM users WHERE id = ?', u.id).first<{
+    pin_hash: string
+  }>()
+  if (!row || !PIN_RE.test(cur) || !safeEq(row.pin_hash, await hmac(c.env.PIN_PEPPER, cur))) {
+    await recordAttempt(c, false) // same budget as login, so currentPin cannot be brute-forced
+    await audit(c, 'login.fail', false, 'change-pin')
+    return fail(401, 'invalid')
+  }
+  const recent = await run(
+    c,
+    "SELECT COUNT(*) AS n FROM audit WHERE action = 'user.change_pin' AND ok = 1 AND actor_id = ? AND at > ?",
+    u.id,
+    iso(Date.now() - DAY),
+  ).first<{ n: number }>()
+  if ((recent?.n ?? 0) >= MAX_PIN_CHANGES) return fail(429, 'too_many_changes')
+  const problem = checkPin(b.newPin, u.name, cur)
+  if (problem) return reply(400, problem)
+  const nh = await hmac(c.env.PIN_PEPPER, normPin(b.newPin))
+  const m = (c.req.headers.get('cookie') ?? '').match(/(?:^|;\s*)td_session=([^;]*)/)
+  let res
+  try {
+    // Compare-and-swap on the old hash: of two parallel calls only one wins. Sessions go in the same batch.
+    res = await c.env.DB.batch([
+      run(
+        c,
+        'UPDATE users SET pin_hash = ?, must_change_pin = 0 WHERE id = ? AND pin_hash = ?',
+        nh,
+        u.id,
+        row.pin_hash,
+      ),
+      run(
+        c,
+        'DELETE FROM sessions WHERE user_id = ? AND token_hash != ? AND (SELECT pin_hash FROM users WHERE id = ?) = ?',
+        u.id,
+        await sha256(m![1]!),
+        u.id,
+        nh,
+      ),
+    ])
+  } catch (e) {
+    if (String((e as Error).message).includes('pin_hash')) {
+      await recordAttempt(c, false) // a collision reveals an existing PIN: it costs a failed-login slot
+      return fail(400, 'pin_unavailable')
+    }
+    throw e
+  }
+  if (res[0]!.meta.changes !== 1) return fail(409, 'conflict')
+  await audit(c, 'user.change_pin', true, u.id)
   return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } })
 }
 
@@ -591,12 +681,13 @@ async function userAction(c: Ctx, id: string, act: string) {
   const target = await run(c, 'SELECT id FROM users WHERE id = ?', id).first()
   if (!target) return fail(404, 'not_found')
   if (act === 'reset-pin') {
+    if (id === c.user!.id) return fail(400, 'use_change_pin')
     for (let i = 0; i < 3; i++) {
       const pin = newPin()
       try {
         await run(
           c,
-          'UPDATE users SET pin_hash = ? WHERE id = ?',
+          'UPDATE users SET pin_hash = ?, must_change_pin = 1 WHERE id = ?',
           await hmac(c.env.PIN_PEPPER, pin),
           id,
         ).run()
@@ -677,6 +768,7 @@ const unauth = () => fail(401, 'unauthorized')
 async function admin(c: Ctx): Promise<Response> {
   const u = await auth(c)
   if (!u) return unauth()
+  if (u.mustChangePin) return fail(403, 'must_change_pin') // gate runs before the role check
   if (u.role !== 'admin') {
     await audit(c, 'authz.denied', false, `${c.method} ${c.path} role=${u.role}`)
     return fail(403, 'forbidden')
@@ -696,7 +788,12 @@ async function admin(c: Ctx): Promise<Response> {
 async function dispatch(c: Ctx): Promise<Response> {
   const { path: p, method } = c
   if (p.startsWith('/api/admin/')) return admin(c)
-  const need = async (fn: () => Promise<Response>) => ((await auth(c)) ? fn() : unauth())
+  // need() is the single gate: authentication, then must-change-PIN, then the handler. `open` = allowed while the PIN is temporary.
+  const need = async (fn: () => Promise<Response>, open = false) => {
+    const u = await auth(c)
+    if (!u) return unauth()
+    return u.mustChangePin && !open ? fail(403, 'must_change_pin') : fn()
+  }
   switch (p) {
     case '/api/auth/bootstrap':
       return method === 'POST' ? bootstrap(c) : notAllowed('POST')
@@ -704,8 +801,10 @@ async function dispatch(c: Ctx): Promise<Response> {
       return method === 'POST' ? login(c) : notAllowed('POST')
     case '/api/auth/logout':
       return method === 'POST' ? logout(c) : notAllowed('POST')
+    case '/api/auth/change-pin':
+      return method === 'POST' ? need(() => changePin(c), true) : notAllowed('POST')
     case '/api/me':
-      return method === 'GET' ? need(async () => reply(200, c.user)) : notAllowed('GET')
+      return method === 'GET' ? need(async () => reply(200, c.user), true) : notAllowed('GET')
     case '/api/library':
       return method === 'GET' ? need(() => getLibrary(c)) : notAllowed('GET')
     case '/api/progress':

@@ -19,6 +19,7 @@ const ACTIONS = [
   'bootstrap',
   'user.create',
   'user.reset_pin',
+  'user.change_pin',
   'user.disable',
   'user.enable',
   'library.write',
@@ -27,50 +28,75 @@ const ACTIONS = [
 ]
 const PAGE = 50
 
+/** Shown-once PIN. Closes only after Copy or "I saved it": Escape and the backdrop do nothing, so a PIN cannot be lost by accident. */
 function PinModal({ name, pin, onClose }: { name: string; pin: string; onClose: () => void }) {
   const t = useT()
   const [note, setNote] = useState('')
+  const [copied, setCopied] = useState(false)
   const copyBtn = useRef<HTMLButtonElement>(null)
-  useEffect(() => copyBtn.current?.focus(), [])
+  const box = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null
+    copyBtn.current?.focus()
+    // inert every sibling on the path from the modal up to <body>: the page behind cannot be focused or clicked
+    const behind: Element[] = []
+    for (let n = box.current?.parentElement; n && n !== document.body; n = n.parentElement)
+      for (const sib of n.parentElement?.children ?? []) if (sib !== n) behind.push(sib)
+    behind.forEach((n) => n.setAttribute('inert', ''))
+    return () => {
+      behind.forEach((n) => n.removeAttribute('inert'))
+      if (opener?.isConnected) opener.focus()
+    }
+  }, [])
+  const trap = (e: React.KeyboardEvent) => {
+    if (e.key !== 'Tab') return
+    const f = [...box.current!.querySelectorAll<HTMLElement>('button:not(:disabled)')]
+    const first = f[0]!
+    const last = f[f.length - 1]!
+    const a = document.activeElement
+    const out = !box.current!.contains(a)
+    const wrap = e.shiftKey ? (a === first || out ? last : null) : a === last || out ? first : null
+    if (wrap) {
+      e.preventDefault()
+      wrap.focus()
+    }
+  }
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(pin)
       setNote(t('admin.copied'))
+      setCopied(true)
     } catch {
+      setCopied(false)
       setNote(t('admin.copyFailed'))
     }
   }
   return (
-    <div className="modal-back">
-      <div
-        className="modal"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="pin-title"
-        onKeyDown={(e) => e.key === 'Escape' && onClose()}
-      >
+    <div className="modal-back" onKeyDown={trap}>
+      <div ref={box} className="modal" role="dialog" aria-modal="true" aria-labelledby="pin-title">
         <h2 id="pin-title">{t('admin.pinTitle', { name })}</h2>
         <p className="pin-show" translate="no">
           {pin}
         </p>
-        <p className="sync-warn">{t('admin.pinWarn')}</p>
+        <p className="sync-warn">{t('admin.pinTemp')}</p>
+        <p className="small">{t('admin.pinWarn')}</p>
         <div className="row">
           <button ref={copyBtn} className="btn primary" onClick={() => void copy()}>
-            {t('admin.copy')}
+            {copied ? t('admin.copied') : t('admin.copy')}
           </button>
           <button className="btn" onClick={onClose}>
-            {t('admin.done')}
+            {t('admin.saved')}
           </button>
         </div>
         <p className="muted small" role="status">
-          {note}
+          {note || (copied ? '' : t('admin.mustSave'))}
         </p>
       </div>
     </div>
   )
 }
 
-function Users() {
+function Users({ meId }: { meId: string }) {
   const t = useT()
   const [list, setList] = useState<api.AdminUser[]>([])
   const [name, setName] = useState('')
@@ -79,6 +105,8 @@ function Users() {
   const [shown, setShown] = useState<{ name: string; pin: string } | null>(null)
   const [confirm, setConfirm] = useState<string | null>(null)
 
+  // the server refuses to disable the last active admin; hide the button too
+  const activeAdmins = list.filter((u) => u.role === 'admin' && !u.disabled).length
   const load = useCallback(() => {
     api
       .users()
@@ -130,33 +158,36 @@ function Users() {
                 </td>
                 <td>{t(u.disabled ? 'admin.disabled' : 'admin.active')}</td>
                 <td className="cell-actions">
-                  {confirm === u.id ? (
-                    <>
-                      <span className="small">{t('admin.confirmReset', { name: u.name })}</span>
-                      <button
-                        className="btn danger"
-                        onClick={() =>
-                          void act(async () => {
-                            const r = await api.resetPin(u.id)
-                            setConfirm(null)
-                            setShown({ name: u.name, pin: r.pin })
-                          })
-                        }
-                      >
+                  {u.id !== meId &&
+                    (confirm === u.id ? (
+                      <>
+                        <span className="small">{t('admin.confirmReset', { name: u.name })}</span>
+                        <button
+                          className="btn danger"
+                          onClick={() =>
+                            void act(async () => {
+                              const r = await api.resetPin(u.id)
+                              setConfirm(null)
+                              setShown({ name: u.name, pin: r.pin })
+                            })
+                          }
+                        >
+                          {t('admin.reset')}
+                        </button>
+                      </>
+                    ) : (
+                      <button className="btn" onClick={() => setConfirm(u.id)}>
                         {t('admin.reset')}
                       </button>
-                    </>
-                  ) : (
-                    <button className="btn" onClick={() => setConfirm(u.id)}>
-                      {t('admin.reset')}
+                    ))}
+                  {!(u.role === 'admin' && !u.disabled && activeAdmins === 1) && (
+                    <button
+                      className="btn"
+                      onClick={() => void act(() => api.setDisabled(u.id, !u.disabled))}
+                    >
+                      {t(u.disabled ? 'admin.enable' : 'admin.disable')}
                     </button>
                   )}
-                  <button
-                    className="btn"
-                    onClick={() => void act(() => api.setDisabled(u.id, !u.disabled))}
-                  >
-                    {t(u.disabled ? 'admin.enable' : 'admin.disable')}
-                  </button>
                 </td>
               </tr>
             ))}
@@ -298,16 +329,18 @@ function Backup({ deck, onChange }: { deck: Word[]; onChange: (w: Word[]) => voi
 
 export function Admin({
   role,
+  meId,
   deck,
   onChange,
 }: {
   role: api.Role
+  meId: string
   deck: Word[]
   onChange: (w: Word[]) => void
 }) {
   return (
     <AdminOnly role={role}>
-      <Users />
+      <Users meId={meId} />
       <Audit />
       <Backup deck={deck} onChange={onChange} />
     </AdminOnly>

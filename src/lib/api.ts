@@ -6,6 +6,8 @@ export interface Me {
   id: string
   name: string
   role: Role
+  /** The PIN was issued by an admin: only change-pin, me and logout work until it is replaced. */
+  mustChangePin?: boolean
 }
 export interface AdminUser extends Me {
   createdAt: string
@@ -28,6 +30,10 @@ export class ApiError extends Error {
   constructor(
     public status: number,
     public retryAfter?: number,
+    /** Server error code (e.g. 'weak_pin'), when the body carried one. Never a PIN. */
+    public code?: string,
+    /** Server's specific advice on a 400 weak_pin (English). Never a PIN. */
+    public hint?: string,
   ) {
     super(`api ${status}`)
   }
@@ -36,6 +42,10 @@ export class ApiError extends Error {
 let onUnauthorized: () => void = () => {}
 /** The session layer registers here so any 401 (expired or revoked session) returns to the login screen. */
 export const setUnauthorizedHandler = (f: () => void) => void (onUnauthorized = f)
+
+let onMustChange: () => void = () => {}
+/** 403 must_change_pin from any route sends the app to the change-PIN screen, not the login. */
+export const setMustChangeHandler = (f: () => void) => void (onMustChange = f)
 
 /** A request that has not answered by now counts as a network failure (status 0). */
 export const TIMEOUT_MS = 6000
@@ -60,12 +70,28 @@ async function req<T>(path: string, method = 'GET', body?: unknown): Promise<T> 
   } finally {
     clearTimeout(timer)
   }
-  if (r.status === 401 && path !== '/api/auth/login') onUnauthorized()
+  // change-pin answers 401 for a wrong current PIN; changePin() checks the session itself
+  if (r.status === 401 && path !== '/api/auth/login' && path !== '/api/auth/change-pin')
+    onUnauthorized()
   if (!r.ok) {
     const ra = Number(r.headers.get('retry-after'))
+    let code: string | undefined
+    let hint: string | undefined
+    if ([400, 403, 409, 429].includes(r.status)) {
+      try {
+        const b = (await r.json()) as { error?: unknown; hint?: unknown }
+        if (typeof b.error === 'string') code = b.error
+        if (typeof b.hint === 'string') hint = b.hint.slice(0, 200)
+      } catch {
+        /* no JSON body */
+      }
+    }
+    if (r.status === 403 && code === 'must_change_pin') onMustChange()
     throw new ApiError(
       r.status,
       r.status === 429 ? (Number.isFinite(ra) && ra > 0 ? ra : 900) : undefined,
+      code,
+      hint,
     )
   }
   return r.status === 204 ? (undefined as T) : ((await r.json()) as T)
@@ -74,6 +100,16 @@ async function req<T>(path: string, method = 'GET', body?: unknown): Promise<T> 
 export const login = (pin: string) => req<Me>('/api/auth/login', 'POST', { pin })
 export const logout = () => req<void>('/api/auth/logout', 'POST')
 export const me = () => req<Me>('/api/me')
+/** 204 on success; the server keeps this session and revokes the user's others. */
+export async function changePin(currentPin: string, newPin: string): Promise<void> {
+  try {
+    await req<void>('/api/auth/change-pin', 'POST', { currentPin, newPin })
+  } catch (e) {
+    // a 401 is a wrong current PIN or a dead session: me() tells which (its own 401 logs out)
+    if (e instanceof ApiError && e.status === 401) await me().catch(() => {})
+    throw e
+  }
+}
 
 export interface Library {
   version: number
@@ -107,6 +143,33 @@ export const audit = (limit = 50, before?: number) =>
   req<AuditRow[]>(`/api/admin/audit?limit=${limit}${before ? `&before=${before}` : ''}`)
 
 /** Message key (and vars) for a failed call; callers translate. */
+export type PinErrorKey =
+  | 'pin.weak'
+  | 'pin.format'
+  | 'pin.unavailable'
+  | 'pin.useChange'
+  | 'pin.wrongCurrent'
+  | 'pin.conflict'
+  | 'pin.tooMany'
+
+export function pinErrorKey(e: unknown): PinErrorKey | null {
+  if (!(e instanceof ApiError)) return null
+  if (e.status === 401) return 'pin.wrongCurrent'
+  if (e.status === 409) return 'pin.conflict'
+  if (e.status === 429 && e.code === 'too_many_changes') return 'pin.tooMany'
+  if (e.status !== 400) return null
+  return (
+    (
+      {
+        weak_pin: 'pin.weak',
+        bad_pin_format: 'pin.format',
+        pin_unavailable: 'pin.unavailable',
+        use_change_pin: 'pin.useChange',
+      } as Record<string, PinErrorKey>
+    )[e.code ?? ''] ?? null
+  )
+}
+
 export function errorKey(e: unknown): {
   key: 'acct.network' | 'acct.locked' | 'acct.server'
   n: number

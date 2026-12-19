@@ -172,3 +172,24 @@
     transition: none;
   }
 }
+.check {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-height: 44px;
+  cursor: pointer;
+}
+.check input {
+  width: 22px;
+  height: 22px;
+}
+.pin-hints {
+  margin: 0;
+  padding-left: var(--s5);
+}
+.pin-hints .bad {
+  color: var(--bad);
+}
+.pin-hints .good::marker {
+  content: '✓ ';
+}

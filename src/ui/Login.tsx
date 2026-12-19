@@ -56,7 +56,7 @@ export function Login({ onSubmit }: { onSubmit: (pin: string) => Promise<void> }
             spellCheck={false}
             data-1p-ignore
             data-lpignore="true"
-            maxLength={32}
+            maxLength={80}
             autoFocus
             value={pin}
             aria-invalid={err ? true : undefined}
