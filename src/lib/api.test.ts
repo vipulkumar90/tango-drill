@@ -83,3 +83,17 @@ describe('api client', () => {
     }
   })
 })
+
+describe('library ?have=', () => {
+  it('unchanged answer returns null after one tiny request; changed returns the library; no have = plain path', async () => {
+    mock(() => res(200, { version: 3, unchanged: true }))
+    expect(await api.libraryIfChanged(3)).toBeNull()
+    expect((fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[0]![0]).toBe(
+      '/api/library?have=3',
+    )
+    mock(() => res(200, { version: 4, words: [] }))
+    expect(await api.libraryIfChanged(3)).toEqual({ version: 4, words: [] })
+    await api.libraryIfChanged(0)
+    expect((fetch as unknown as ReturnType<typeof vi.fn>).mock.calls[1]![0]).toBe('/api/library')
+  })
+})

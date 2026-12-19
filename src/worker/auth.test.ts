@@ -169,9 +169,17 @@ describe('role matrix', () => {
     [
       'PUT',
       '/api/admin/library',
-      { baseVersion: 0, words: [] },
+      { baseVersion: 0, words: [], confirmShrink: true },
       [401, 403, 200, 401, 401, 401, 403, 403],
     ],
+    ['GET', '/api/admin/library/history', undefined, [401, 403, 200, 401, 401, 401, 403, 403]],
+    [
+      'POST',
+      '/api/admin/library/restore',
+      { version: 99, baseVersion: 0 },
+      [401, 403, 404, 401, 401, 401, 403, 403],
+    ],
+    ['GET', '/api/admin/export', undefined, [401, 403, 200, 401, 401, 401, 403, 403]],
     ['POST', '/api/auth/change-pin', {}, [401, 400, 400, 401, 401, 401, 400, 400]],
     ['GET', '/api/admin/nope', undefined, [401, 403, 404, 401, 401, 401, 403, 403]],
   ]
@@ -532,7 +540,10 @@ describe('library', () => {
     })
     expect((await put(w.user, { baseVersion: 0, words: [w1] })).status).toBe(403)
     expect((await call(w.env, '/api/library', { cookie: w.user })).json.version).toBe(0)
-    expect((await put(w.admin, { baseVersion: 0, words: [w1] })).json).toEqual({ version: 1 })
+    expect((await put(w.admin, { baseVersion: 0, words: [w1] })).json).toEqual({
+      version: 1,
+      changed: { added: 1, updated: 0, removed: 0 },
+    })
     const stale = await put(w.admin, { baseVersion: 0, words: [] })
     expect(stale.status).toBe(409)
     expect(stale.json).toEqual({ error: 'conflict', version: 1 })
@@ -551,7 +562,160 @@ describe('library', () => {
       version: 1,
       words: [w1],
     })
-    expect((await put(w.admin, { baseVersion: 1, words: [] })).json).toEqual({ version: 2 })
+    expect(
+      (await put(w.admin, { baseVersion: 1, words: [], confirmShrink: true })).json.version,
+    ).toBe(2)
+  })
+})
+
+describe('P9.0 library safety', () => {
+  const mk = (i: number, extra = {}) => ({
+    id: `k${i}|あ`,
+    kanji: `k${i}`,
+    reading: 'あ',
+    meaning: 'x',
+    sentence: '',
+    ...extra,
+  })
+  const many = (n: number) => Array.from({ length: n }, (_, i) => mk(i))
+  const changes = (raw: { prepare: (s: string) => { get: () => unknown } }) =>
+    (raw.prepare('SELECT total_changes() c').get() as { c: number }).c
+  async function lib(n = 300) {
+    const w = await world()
+    w.raw.exec('DELETE FROM words')
+    const put = (body: unknown, cookie = w.admin) =>
+      call(w.env, '/api/admin/library', { method: 'PUT', cookie, body })
+    expect((await put({ baseVersion: 0, words: many(n) })).json.version).toBe(1)
+    return { w, put }
+  }
+  it('diff write: few rows written, unchanged save writes nothing', async () => {
+    const { w, put } = await lib()
+    const words = many(300)
+    const t0 = changes(w.raw)
+    const same = await put({ baseVersion: 1, words })
+    expect(same.json).toEqual({ version: 1, changed: { added: 0, updated: 0, removed: 0 } })
+    expect(changes(w.raw)).toBe(t0)
+    words[5] = mk(5, { meaning: 'changed' })
+    words.push(mk(900))
+    const t1 = changes(w.raw)
+    const r = await put({ baseVersion: 1, words })
+    expect(r.json).toEqual({ version: 2, changed: { added: 1, updated: 1, removed: 0 } })
+    expect(changes(w.raw) - t1).toBeLessThanOrEqual(2 + 1 + 1 + 1) // 2 words + snapshot + version + audit
+    expect(w.raw.prepare('SELECT COUNT(*) c FROM words').get()).toEqual({ c: 301 })
+  })
+  it('shrink guard needs confirmShrink, and empty on non-empty always does', async () => {
+    const { w, put } = await lib()
+    const t0 = changes(w.raw)
+    const r = await put({ baseVersion: 1, words: many(300).slice(0, 200) })
+    expect(r.status).toBe(409)
+    expect(r.json).toEqual({ error: 'shrink_needs_confirm', removed: 100, total: 300 })
+    expect(changes(w.raw) - t0).toBe(1) // only the blocked-audit row
+    expect((await put({ baseVersion: 1, words: many(300).slice(0, 280) })).status).toBe(200) // 20 removed: allowed
+    expect((await put({ baseVersion: 2, words: [] })).json.error).toBe('shrink_needs_confirm')
+    expect((await put({ baseVersion: 2, words: [], confirmShrink: 'yes' })).status).toBe(400)
+    expect((await put({ baseVersion: 2, words: [], confirmShrink: true })).json.version).toBe(3)
+  })
+  it('snapshots are created per write and pruned to 30 + one per day', async () => {
+    const { w, put } = await lib(5)
+    const hist = async () =>
+      (await call(w.env, '/api/admin/library/history', { cookie: w.admin })).json
+    expect(await hist()).toEqual([]) // first write had an empty library: nothing to keep
+    for (let i = 1; i <= 40; i++) await put({ baseVersion: i, words: many(5 + i) })
+    const h = await hist()
+    expect(h.length).toBe(30)
+    expect(h[0]).toMatchObject({ version: 40, wordCount: 44, actorName: 'Boss' })
+    expect(Object.keys(h[0]).sort()).toEqual(['actorName', 'at', 'note', 'version', 'wordCount'])
+    // old days: one survives per day, > 90 days old is gone
+    w.raw.exec("UPDATE library_snapshots SET at = '2020-01-01T00:00:00.000Z' WHERE version < 20")
+    w.raw.exec("UPDATE library_snapshots SET at = '2026-01-01T00:00:00.000Z' WHERE version = 10")
+    w.raw.exec("UPDATE library_snapshots SET at = '2026-12-19T10:00:00.000Z' WHERE version = 25")
+    w.raw.exec("UPDATE library_snapshots SET at = '2026-12-19T11:00:00.000Z' WHERE version = 26")
+    await put({ baseVersion: 41, words: many(3), confirmShrink: true })
+    const left = (await hist()).map((x: { version: number }) => x.version)
+    expect(left.length).toBeLessThanOrEqual(31)
+    expect(left).not.toContain(5)
+  })
+  it('restore round trip, itself snapshotted; bad inputs', async () => {
+    const { w, put } = await lib(50)
+    await put({ baseVersion: 1, words: many(10), confirmShrink: true }) // v2; snapshot of v1 (50 words)
+    const restore = (body: unknown) =>
+      call(w.env, '/api/admin/library/restore', { method: 'POST', cookie: w.admin, body })
+    expect((await restore({ version: 1, baseVersion: 1 })).status).toBe(409) // stale base
+    const r = await restore({ version: 1, baseVersion: 2 })
+    expect(r.json).toEqual({ version: 3, changed: { added: 40, updated: 0, removed: 0 } })
+    const got = (await call(w.env, '/api/library', { cookie: w.user })).json
+    expect(got.version).toBe(3)
+    expect(got.words).toEqual(many(50))
+    const h = (await call(w.env, '/api/admin/library/history', { cookie: w.admin })).json
+    expect(h[0]).toMatchObject({ version: 2, wordCount: 10 })
+    expect((await restore({ version: 77, baseVersion: 3 })).status).toBe(404)
+    expect((await restore({ version: 'x', baseVersion: 3 })).status).toBe(400)
+    const a = w.raw.prepare("SELECT target FROM audit WHERE action = 'library.restore'").get()
+    expect(a).toEqual({ target: '+40 ~0 -0 v=3' })
+  })
+  it('oversize snapshot is skipped with a note, the save still works', async () => {
+    const { w, put } = await lib(5)
+    w.raw.exec(`UPDATE words SET sentence = '${'あ'.repeat(600_000)}' WHERE id = 'k0|あ'`)
+    expect((await put({ baseVersion: 1, words: many(6) })).status).toBe(200)
+    const h = (await call(w.env, '/api/admin/library/history', { cookie: w.admin })).json
+    expect(h[0].note).toBe('snapshot skipped: too large')
+    const restore = await call(w.env, '/api/admin/library/restore', {
+      method: 'POST',
+      cookie: w.admin,
+      body: { version: 1, baseVersion: 2 },
+    })
+    expect(restore.status).toBe(409)
+  })
+  it('export has everything but no hashes', async () => {
+    const { w } = await lib(3)
+    await call(w.env, '/api/progress', {
+      method: 'PUT',
+      cookie: w.user,
+      body: { progress: { 'k0|あ': { ...goodState, id: 'k0|あ' } } },
+    })
+    const r = await call(w.env, '/api/admin/export', { cookie: w.admin })
+    expect(r.headers.get('content-disposition')).toMatch(/^attachment/)
+    expect(r.json.schema).toBe(2)
+    expect(r.json.library.words.length).toBe(3)
+    expect(r.json.progress.length).toBe(1)
+    expect(r.json.users.length).toBe(7)
+    expect(Object.keys(r.json.users[0]).sort()).toEqual([
+      'createdAt',
+      'disabled',
+      'id',
+      'lastLoginAt',
+      'name',
+      'role',
+    ])
+    const hashes = (
+      w.raw
+        .prepare(
+          'SELECT pin_hash h FROM users UNION SELECT token_hash FROM sessions UNION SELECT ip_hash FROM audit WHERE ip_hash IS NOT NULL',
+        )
+        .all() as { h: string }[]
+    ).map((x) => x.h)
+    for (const h of hashes) expect(r.text).not.toContain(h)
+    expect(r.text).not.toMatch(/pin_hash|token_hash|ipHash/)
+    expect(r.json.audit.length).toBeGreaterThan(0)
+  })
+  it('?have= unchanged path returns only the version', async () => {
+    const { w } = await lib(3)
+    const g = (q: string) => call(w.env, '/api/library' + q, { cookie: w.user })
+    expect((await g('?have=1')).json).toEqual({ version: 1, unchanged: true })
+    expect((await g('?have=0')).json.words.length).toBe(3)
+    expect((await g('?have=abc')).json.words.length).toBe(3)
+    expect((await g('')).json.version).toBe(1)
+  })
+  it('progress: never-answered entries dropped; progress.write audited once per day', async () => {
+    const w = await world()
+    const put = (p: unknown) =>
+      call(w.env, '/api/progress', { method: 'PUT', cookie: w.user, body: { progress: p } })
+    expect((await put({ w1: { ...goodState, lastAt: '' } })).json).toEqual({ count: 0, dropped: 1 })
+    expect((await put({ w1: goodState })).json).toEqual({ count: 1, dropped: 0 })
+    await put({ w1: { ...goodState, seen: 4, lastAt: '2026-12-19T05:00:00.000Z' } })
+    await put({ w1: { ...goodState, seen: 5, lastAt: '2026-12-19T06:00:00.000Z' } })
+    const n = w.raw.prepare("SELECT COUNT(*) c FROM audit WHERE action = 'progress.write'").get()
+    expect(n).toEqual({ c: 1 })
   })
 })
 
@@ -750,7 +914,7 @@ describe('audit', () => {
     await call(w.env, '/api/admin/library', {
       method: 'PUT',
       cookie: w.admin,
-      body: { baseVersion: 0, words: [] },
+      body: { baseVersion: 0, words: [], confirmShrink: true },
     })
     await call(w.env, '/api/progress', { method: 'PUT', cookie: w.user, body: { progress: {} } })
     await call(w.env, '/api/admin/users', { cookie: w.user })

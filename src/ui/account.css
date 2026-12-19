@@ -193,3 +193,5 @@
 .pin-hints .good::marker {
   content: '✓ ';
 }
+
+.unsynced{width:10px;height:10px;border-radius:50%;background:var(--bad,#c0392b);display:inline-block;flex:none}

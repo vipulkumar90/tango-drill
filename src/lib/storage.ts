@@ -21,6 +21,7 @@ export function clearUserData(id: string): void {
   try {
     for (const k of ['progress', 'queue', 'scope'] as const)
       localStorage.removeItem(`${K[k]}-${id}`)
+    localStorage.removeItem(`td-sync-${id}`)
     localStorage.removeItem(LIB_KEY)
     localStorage.removeItem(SESSION_KEY)
     for (const k of ['td-dest-level', 'td-dest-book']) localStorage.removeItem(k) // last-used picker values
@@ -194,8 +195,16 @@ export function savePref(name: 'theme' | 'lang', v: string): boolean {
   }
 }
 
+/** lastAt of the newest entry the server has confirmed for this user ('' = none yet). */
+export const loadSyncMark = (): string => {
+  const v = read('td-sync' + uid)
+  return typeof v === 'string' ? v : ''
+}
+export const saveSyncMark = (m: string) => write('td-sync' + uid, m)
+
 export function resetProgress(): void {
   try {
+    localStorage.removeItem('td-sync' + uid)
     localStorage.removeItem(kp('progress'))
     localStorage.removeItem(kp('queue'))
   } catch {

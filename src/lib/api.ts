@@ -179,3 +179,31 @@ export function errorKey(e: unknown): {
     return { key: 'acct.locked', n: Math.max(1, Math.ceil((e.retryAfter ?? 900) / 60)) }
   return { key: 'acct.server', n: e.status }
 }
+
+// P9.0 data safety (admin only). The Worker enforces role, snapshots and the shrink guard.
+export interface HistoryRow {
+  version: number
+  at: string
+  actorName: string | null
+  wordCount: number
+  note: string | null
+}
+/** PUT that carries the shrink confirmation; a 409 `shrink_needs_confirm` has ApiError.code set. */
+export const putLibraryConfirmed = (baseVersion: number, words: Word[], confirmShrink: boolean) =>
+  req<{ version: number }>('/api/admin/library', 'PUT', { baseVersion, words, confirmShrink })
+export const libraryHistory = () => req<HistoryRow[]>('/api/admin/library/history')
+export const restoreLibrary = (version: number, baseVersion: number) =>
+  req<{ version: number }>('/api/admin/library/restore', 'POST', { version, baseVersion })
+export const exportAll = () => req<unknown>('/api/admin/export')
+export const isShrinkNeeded = (e: unknown) =>
+  e instanceof ApiError && e.status === 409 && e.code === 'shrink_needs_confirm'
+
+/** App-switch refresh: one tiny request when the version is unchanged (null), else the full library. */
+export async function libraryIfChanged(have: number): Promise<Library | null> {
+  if (!have) return library()
+  const r = await req<{ version: number; unchanged?: boolean }>(`/api/library?have=${have}`)
+  if (r.unchanged === true) return null
+  const s = parseSnapshot({ deck: (r as { words?: unknown }).words, progress: {} })
+  if (!s || typeof r.version !== 'number') throw new ApiError(502)
+  return { version: r.version, words: s.deck }
+}

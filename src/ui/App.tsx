@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { loadDict } from '../lib/similar'
 import * as api from '../lib/api'
-import { canOfferMigration, clearSession, initUser } from '../lib/account'
+import { clearSession, initUser } from '../lib/account'
 import type { Progress, Word } from '../lib/types'
 import { buildProgress, emptyQueue } from '../lib/session'
 import {
@@ -20,14 +20,17 @@ import { Deck } from './Deck'
 import { Drill } from './Drill'
 import { Words } from './Words'
 import { Library } from './Library'
-import { Admin, AdminOnly } from './Admin'
+import { Admin, AdminOnly, ShrinkConfirm } from './Admin'
 import { Login } from './Login'
 import { ChangePin } from './ChangePin'
 import { useAccount } from './useAccount'
+import { mayLogout } from '../lib/sync'
 import { useProgressSync } from './useProgressSync'
 import { useT } from './i18n'
 import { useLang, useTheme } from './prefs'
 import './account.css'
+
+// TODO i18n: move to a sync.* key (EN/JA)
 
 export type Screen = 'drill' | 'library' | 'words' | 'deck' | 'admin'
 /** Tabs offered per role. UI convenience only: the Worker enforces roles on every request. */
@@ -110,6 +113,9 @@ export function Main({
   const [epoch, setEpoch] = useState(0) // remounts Drill after deck/progress changes
   const [legacy] = useState(() => (role === 'admin' ? loadDeck() : []))
   const [migrateNo, setMigrateNo] = useState(false)
+  const [shrink, setShrink] = useState<{ next: Word[]; before: Word[]; removed: number } | null>(
+    null,
+  )
 
   // the look-alike dictionary loads lazily; Drill waits for it (or its failure) so no question is built without it
   const [dictReady, setDictReady] = useState(false)
@@ -139,9 +145,9 @@ export function Main({
   }, [])
   const fetchLib = useCallback(async () => {
     try {
-      const c = await api.library()
+      const c = await api.libraryIfChanged(version.current)
       setLibLoaded(true)
-      if (c.version !== version.current) applyLib(c)
+      if (c && c.version !== version.current) applyLib(c)
     } catch {
       /* offline: keep the cached library */
     }
@@ -167,14 +173,23 @@ export function Main({
     setProgress(p)
     if (sc.length !== scope.length) changeScope(sc)
     else setEpoch((e) => e + 1)
+    push(next, false, deck)
+  }
+  /** Send the library; a 409 shrink_needs_confirm asks the admin to type a confirmation first. */
+  const push = (next: Word[], confirmShrink: boolean, before: Word[]) => {
     api
-      .putLibrary(version.current, next)
+      .putLibraryConfirmed(version.current, next, confirmShrink)
       .then((r) => {
         version.current = r.version
         saveLib({ version: r.version, words: next })
         setLibErr('')
       })
-      .catch(() => {
+      .catch((e: unknown) => {
+        if (api.isShrinkNeeded(e)) {
+          const keep = new Set(next.map((w) => w.id))
+          setShrink({ next, before, removed: before.filter((w) => !keep.has(w.id)).length })
+          return
+        }
         setLibErr(t('acct.libErr'))
         void api
           .library()
@@ -209,12 +224,21 @@ export function Main({
     setEpoch((e) => e + 1)
   }
   const logout = async () => {
-    await sync.flush() // best effort: get unsent progress to the server before the local copy is cleared
+    // never wipe an unsynced tail silently; Cancel (default) stays signed in
+    if (!(await mayLogout(sync.flush, () => window.confirm(t('acct.lossWarn'))))) return
     await signOut()
     clearSession(me)
   }
-  const offerMigration =
-    !migrateNo && libLoaded && canOfferMigration(role, deck.length, legacy.length)
+  // server library empty or smaller than the old local deck
+  const hasLocal = libLoaded && role === 'admin' && legacy.length > deck.length
+  const uploadLocal = () => {
+    commit(legacy)
+    try {
+      localStorage.removeItem('td-deck')
+    } catch {
+      /* ignore */
+    }
+  }
 
   return (
     <div className="app">
@@ -251,23 +275,8 @@ export function Main({
               {t(role === 'admin' ? 'acct.role.admin' : 'acct.role.user')}
             </span>
           </span>
-          {onChangePin && (
-            <button className="tool" aria-label={t('pin.change')} onClick={onChangePin}>
-              <span className="tool-long">{t('pin.change')}</span>
-              <svg
-                className="tool-ico"
-                width="20"
-                height="20"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                aria-hidden="true"
-              >
-                <circle cx="8" cy="15" r="4" />
-                <path d="M11 12l9-9M16 7l3 3" />
-              </svg>
-            </button>
+          {(sync.unsynced > 0 || sync.state === 'failed') && (
+            <span className="unsynced" role="status" title={t('acct.unsynced')} aria-label={t('acct.unsynced')} />
           )}
           <button className="tool" aria-label={t('acct.logout')} onClick={() => void logout()}>
             <span className="tool-long">{t('acct.logout')}</span>
@@ -328,21 +337,11 @@ export function Main({
             {libErr}
           </p>
         )}
-        {offerMigration && (
+        {hasLocal && !migrateNo && (
           <section className="panel notice" aria-label={t('acct.migrateBtn')}>
             <p>{t('acct.migrate')}</p>
             <div className="row">
-              <button
-                className="btn primary"
-                onClick={() => {
-                  commit(legacy)
-                  try {
-                    localStorage.removeItem('td-deck')
-                  } catch {
-                    /* ignore */
-                  }
-                }}
-              >
+              <button className="btn primary" onClick={uploadLocal}>
                 {t('acct.migrateBtn')}
               </button>
               <button className="btn" onClick={() => setMigrateNo(true)}>
@@ -350,6 +349,31 @@ export function Main({
               </button>
             </div>
           </section>
+        )}
+        {hasLocal && migrateNo && (
+          <p className="muted small">
+            {t('acct.localDeck')}{' '}
+            <button className="linklike" onClick={uploadLocal}>
+              {t('acct.migrateBtn')}
+            </button>
+          </p>
+        )}
+        {shrink && (
+          <ShrinkConfirm
+            removed={shrink.removed}
+            total={shrink.before.length}
+            onYes={() => {
+              push(shrink.next, true, shrink.before)
+              setShrink(null)
+            }}
+            onCancel={() => {
+              setShrink(null)
+              void api
+                .library()
+                .then(applyLib)
+                .catch(() => {}) // back to the server copy
+            }}
+          />
         )}
         {shown === 'drill' && (
           <>
@@ -384,13 +408,30 @@ export function Main({
             readOnly={role !== 'admin'}
           />
         )}
-        {shown === 'words' && <Words deck={deck} progress={progress} onReset={reset} />}
+        {shown === 'words' && (
+          <Words
+            deck={deck}
+            progress={progress}
+            onReset={reset}
+            onChangePin={role === 'admin' ? undefined : onChangePin}
+          />
+        )}
         {shown === 'deck' && (
           <AdminOnly role={role}>
             <Deck deck={deck} setDeck={setDeck} onDone={() => setScreen('drill')} />
           </AdminOnly>
         )}
-        {shown === 'admin' && <Admin role={role} meId={me.id} deck={deck} onChange={commit} />}
+        {shown === 'admin' && (
+          <Admin
+            role={role}
+            meId={me.id}
+            deck={deck}
+            onChange={commit}
+            onChangePin={onChangePin}
+            getVersion={() => version.current}
+            onRestored={() => void fetchLib()}
+          />
+        )}
       </main>
       <footer className="credits muted small">
         <a href="https://www.edrdg.org/jmdict/j_jmdict.html" rel="noopener">

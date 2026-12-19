@@ -84,3 +84,18 @@ describe('storage', () => {
     expect(out.words[0]).toMatchObject({ path: x.path, tags: x.tags })
   })
 })
+
+describe('sync marker', () => {
+  it('is per user and cleared on logout and reset', async () => {
+    const s = await import('./storage')
+    s.setStorageUser('u1')
+    s.saveSyncMark('2026-01-01')
+    expect(s.loadSyncMark()).toBe('2026-01-01')
+    s.setStorageUser('u2')
+    expect(s.loadSyncMark()).toBe('')
+    s.clearUserData('u1')
+    s.setStorageUser('u1')
+    expect(s.loadSyncMark()).toBe('')
+    s.setStorageUser(null)
+  })
+})

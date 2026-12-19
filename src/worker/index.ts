@@ -479,16 +479,39 @@ async function changePin(c: Ctx) {
   return new Response(null, { status: 204, headers: { 'cache-control': 'no-store' } })
 }
 
+const WORD_COLS = 'id, kanji, reading, meaning, sentence, path, tags, mtime'
+type Row = (string | null)[]
+const SNAP_MAX = 1_500_000 // D1 row limit is 2 MB
+const KEEP_SNAPSHOTS = 30
+const KEEP_DAYS = 90
+const wordRow = (w: Word): Row => [
+  w.id,
+  w.kanji,
+  w.reading,
+  w.meaning,
+  w.sentence,
+  w.path ?? null,
+  w.tags ? JSON.stringify(w.tags) : null,
+  w.mtime ?? null,
+]
+const metaVersion = async (c: Ctx) =>
+  Number(
+    (
+      await run(c, "SELECT value FROM meta WHERE key = 'library_version'").first<{
+        value: string
+      }>()
+    )?.value ?? 0,
+  )
+
 async function getLibrary(c: Ctx) {
-  const [v, w] = await c.env.DB.batch([
-    run(c, "SELECT value FROM meta WHERE key = 'library_version'"),
-    run(
-      c,
-      'SELECT id, kanji, reading, meaning, sentence, path, tags, mtime FROM words ORDER BY rowid',
-    ),
-  ])
-  const version = Number((v!.results[0] as { value: string } | undefined)?.value ?? 0)
-  const words = (w!.results as Record<string, string | null>[]).map((r) => {
+  const have = new URL(c.req.url).searchParams.get('have')
+  const version = await metaVersion(c)
+  if (have !== null && /^\d{1,15}$/.test(have) && Number(have) === version)
+    return reply(200, { version, unchanged: true })
+  const w = await run(c, `SELECT ${WORD_COLS} FROM words ORDER BY rowid`).all<
+    Record<string, string | null>
+  >()
+  const words = w.results.map((r) => {
     const o: Word = {
       id: r.id!,
       kanji: r.kanji!,
@@ -505,48 +528,103 @@ async function getLibrary(c: Ctx) {
 }
 
 const VER = "(SELECT value FROM meta WHERE key = 'library_version') = ?"
-async function putLibrary(c: Ctx) {
-  const b = await jsonBody(c, CAP_LIBRARY, ['baseVersion', 'words'])
-  if (b instanceof Response) return b
-  const base = b.baseVersion
-  if (typeof base !== 'number' || !Number.isSafeInteger(base) || base < 0)
-    return fail(400, 'bad_version')
-  if (!Array.isArray(b.words) || b.words.length > MAX_LIB_WORDS) return fail(400, 'bad_words')
-  const words: Word[] = []
-  const ids = new Set<string>()
-  for (let i = 0; i < b.words.length; i += 5000) {
-    const s = parseSnapshot({ deck: b.words.slice(i, i + 5000), progress: {} })
-    if (!s) return fail(400, 'bad_words')
-    for (const w of s.deck) {
-      if (ids.has(w.id)) return fail(400, 'duplicate_id')
-      ids.add(w.id)
-      words.push(w)
-    }
-  }
-  const cur = await run(c, "SELECT value FROM meta WHERE key = 'library_version'").first<{
-    value: string
-  }>()
-  const version = Number(cur?.value ?? 0)
+/** Diff-writes `next` over the library in one atomic batch. Every statement is version-guarded, so a concurrent writer makes the batch a no-op. */
+async function writeLibrary(
+  c: Ctx,
+  next: Row[],
+  base: number,
+  o: { guard: boolean; confirm: boolean; action: string; note: string | null },
+) {
+  const version = await metaVersion(c)
   if (version !== base) return reply(409, { error: 'conflict', version })
+  const cur = (
+    await run(c, `SELECT ${WORD_COLS} FROM words ORDER BY rowid`).all<
+      Record<string, string | null>
+    >()
+  ).results.map(
+    (r) =>
+      [r.id!, r.kanji!, r.reading!, r.meaning!, r.sentence!, r.path!, r.tags!, r.mtime!] as Row,
+  )
+  const have = new Map(cur.map((r) => [r[0]!, JSON.stringify(r)]))
+  const nextIds = new Set(next.map((r) => r[0]!))
+  const added: Row[] = []
+  const updated: Row[] = []
+  for (const r of next) {
+    const old = have.get(r[0]!)
+    if (old === undefined) added.push(r)
+    else if (old !== JSON.stringify(r)) updated.push(r)
+  }
+  const removed = cur.filter((r) => !nextIds.has(r[0]!)).map((r) => r[0]!)
+  const changed = { added: added.length, updated: updated.length, removed: removed.length }
+  if (!changed.added && !changed.updated && !changed.removed)
+    return reply(200, { version, changed })
+  if (
+    o.guard &&
+    !o.confirm &&
+    (removed.length > Math.max(20, cur.length / 10) || (next.length === 0 && cur.length > 0))
+  ) {
+    await audit(c, 'library.shrink_blocked', false, `-${removed.length} of ${cur.length}`)
+    return reply(409, { error: 'shrink_needs_confirm', removed: removed.length, total: cur.length })
+  }
   const v = String(base)
-  // Every statement is conditional on the version, so a concurrent writer turns the whole batch into a no-op.
-  const res = await c.env.DB.batch([
-    run(c, `DELETE FROM words WHERE ${VER}`, v),
-    ...words.map((w) =>
+  const now = iso()
+  let json: string | null = JSON.stringify(cur)
+  let note = o.note
+  if (enc.encode(json).length > SNAP_MAX) {
+    json = null
+    note = 'snapshot skipped: too large'
+  }
+  const stmts = []
+  if (cur.length)
+    stmts.push(
       run(
         c,
-        `INSERT INTO words (id, kanji, reading, meaning, sentence, path, tags, mtime)
-         SELECT ?,?,?,?,?,?,?,? WHERE ${VER}`,
-        w.id,
-        w.kanji,
-        w.reading,
-        w.meaning,
-        w.sentence,
-        w.path ?? null,
-        w.tags ? JSON.stringify(w.tags) : null,
-        w.mtime ?? null,
+        `INSERT OR IGNORE INTO library_snapshots (version, at, actor_id, actor_name, word_count, note, json)
+         SELECT ?,?,?,?,?,?,? WHERE ${VER}`,
+        base,
+        now,
+        c.user!.id,
+        c.user!.name,
+        cur.length,
+        note,
+        json,
         v,
       ),
+    )
+  for (let i = 0; i < added.length + updated.length; i += 200)
+    stmts.push(
+      run(
+        c,
+        `INSERT INTO words (${WORD_COLS})
+         SELECT json_extract(j.value,'$[0]'), json_extract(j.value,'$[1]'), json_extract(j.value,'$[2]'),
+           json_extract(j.value,'$[3]'), json_extract(j.value,'$[4]'), json_extract(j.value,'$[5]'),
+           json_extract(j.value,'$[6]'), json_extract(j.value,'$[7]')
+         FROM json_each(?) j WHERE ${VER}
+         ON CONFLICT (id) DO UPDATE SET kanji = excluded.kanji, reading = excluded.reading,
+           meaning = excluded.meaning, sentence = excluded.sentence, path = excluded.path,
+           tags = excluded.tags, mtime = excluded.mtime`,
+        JSON.stringify([...added, ...updated].slice(i, i + 200)),
+        v,
+      ),
+    )
+  for (let i = 0; i < removed.length; i += CHUNK)
+    stmts.push(
+      run(
+        c,
+        `DELETE FROM words WHERE id IN (SELECT value FROM json_each(?)) AND ${VER}`,
+        JSON.stringify(removed.slice(i, i + CHUNK)),
+        v,
+      ),
+    )
+  stmts.push(
+    run(
+      c,
+      `DELETE FROM library_snapshots WHERE ${VER}
+         AND version NOT IN (SELECT version FROM library_snapshots ORDER BY version DESC LIMIT ?)
+         AND version NOT IN (SELECT MAX(version) FROM library_snapshots WHERE at >= ? GROUP BY substr(at, 1, 10))`,
+      v,
+      KEEP_SNAPSHOTS,
+      iso(Date.now() - KEEP_DAYS * DAY),
     ),
     run(
       c,
@@ -554,15 +632,155 @@ async function putLibrary(c: Ctx) {
       String(base + 1),
       v,
     ),
-  ])
-  if (res[res.length - 1]!.meta.changes !== 1) {
-    const now = await run(c, "SELECT value FROM meta WHERE key = 'library_version'").first<{
-      value: string
-    }>()
-    return reply(409, { error: 'conflict', version: Number(now?.value ?? 0) })
+  )
+  const res = await c.env.DB.batch(stmts)
+  if (res[res.length - 1]!.meta.changes !== 1)
+    return reply(409, { error: 'conflict', version: await metaVersion(c) })
+  if (json === null) await audit(c, 'library.snapshot_skipped', false, `v=${base} too large`)
+  await audit(
+    c,
+    o.action,
+    true,
+    `+${changed.added} ~${changed.updated} -${changed.removed} v=${base + 1}`,
+  )
+  return reply(200, { version: base + 1, changed })
+}
+
+const baseOf = (v: unknown) =>
+  typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : null
+
+async function putLibrary(c: Ctx) {
+  const b = await jsonBody(c, CAP_LIBRARY, ['baseVersion', 'words', 'confirmShrink'])
+  if (b instanceof Response) return b
+  const base = baseOf(b.baseVersion)
+  if (base === null) return fail(400, 'bad_version')
+  if (b.confirmShrink !== undefined && typeof b.confirmShrink !== 'boolean')
+    return fail(400, 'bad_body')
+  if (!Array.isArray(b.words) || b.words.length > MAX_LIB_WORDS) return fail(400, 'bad_words')
+  const rows: Row[] = []
+  const ids = new Set<string>()
+  for (let i = 0; i < b.words.length; i += 5000) {
+    const s = parseSnapshot({ deck: b.words.slice(i, i + 5000), progress: {} })
+    if (!s) return fail(400, 'bad_words')
+    for (const w of s.deck) {
+      if (ids.has(w.id)) return fail(400, 'duplicate_id')
+      ids.add(w.id)
+      rows.push(wordRow(w))
+    }
   }
-  await audit(c, 'library.write', true, `words=${words.length}`)
-  return reply(200, { version: base + 1 })
+  return writeLibrary(c, rows, base, {
+    guard: true,
+    confirm: b.confirmShrink === true,
+    action: 'library.write',
+    note: null,
+  })
+}
+
+async function libraryHistory(c: Ctx) {
+  const r = await run(
+    c,
+    `SELECT version, at, actor_name, word_count, note FROM library_snapshots ORDER BY version DESC LIMIT 60`,
+  ).all<{
+    version: number
+    at: string
+    actor_name: string | null
+    word_count: number
+    note: string | null
+  }>()
+  return reply(
+    200,
+    r.results.map((s) => ({
+      version: s.version,
+      at: s.at,
+      actorName: s.actor_name,
+      wordCount: s.word_count,
+      note: s.note,
+    })),
+  )
+}
+
+async function restoreLibrary(c: Ctx) {
+  const b = await jsonBody(c, CAP_SMALL, ['version', 'baseVersion'])
+  if (b instanceof Response) return b
+  const ver = baseOf(b.version)
+  const base = baseOf(b.baseVersion)
+  if (ver === null || base === null) return fail(400, 'bad_version')
+  const s = await run(c, 'SELECT json FROM library_snapshots WHERE version = ?', ver).first<{
+    json: string | null
+  }>()
+  if (!s) return fail(404, 'not_found')
+  if (s.json === null) return fail(409, 'snapshot_unavailable')
+  return writeLibrary(c, JSON.parse(s.json) as Row[], base, {
+    guard: false,
+    confirm: true,
+    action: 'library.restore',
+    note: `before restore of v${ver}`,
+  })
+}
+
+async function exportAll(c: Ctx) {
+  const [u, w, p, a, v] = await c.env.DB.batch([
+    run(
+      c,
+      'SELECT id, name, role, created_at, last_login_at, disabled FROM users ORDER BY created_at, rowid',
+    ),
+    run(c, `SELECT ${WORD_COLS} FROM words ORDER BY rowid`),
+    run(c, 'SELECT user_id, word_id, state, updated_at FROM progress ORDER BY user_id, word_id'),
+    run(
+      c,
+      'SELECT id, at, actor_id, actor_name, action, target, ok FROM audit ORDER BY id DESC LIMIT 1000',
+    ),
+    run(c, "SELECT value FROM meta WHERE key = 'library_version'"),
+  ])
+  type R = Record<string, string | number | null>
+  const words = (w!.results as R[]).map((r) => {
+    const o: Word = {
+      id: r.id as string,
+      kanji: r.kanji as string,
+      reading: r.reading as string,
+      meaning: r.meaning as string,
+      sentence: r.sentence as string,
+    }
+    if (r.path !== null) o.path = r.path as string
+    if (r.tags !== null) o.tags = JSON.parse(r.tags as string) as string[]
+    if (r.mtime !== null) o.mtime = r.mtime as string
+    return o
+  })
+  await audit(c, 'admin.export', true)
+  return reply(
+    200,
+    {
+      exportedAt: iso(),
+      schema: 2,
+      users: (u!.results as R[]).map((x) => ({
+        id: x.id,
+        name: x.name,
+        role: x.role,
+        createdAt: x.created_at,
+        lastLoginAt: x.last_login_at,
+        disabled: x.disabled === 1,
+      })),
+      library: { version: Number((v!.results[0] as R | undefined)?.value ?? 0), words },
+      progress: (p!.results as R[]).map((x) => ({
+        userId: x.user_id,
+        wordId: x.word_id,
+        state: JSON.parse(x.state as string) as unknown,
+        updatedAt: x.updated_at,
+      })),
+      audit: (a!.results as R[]).map((x) => ({
+        id: x.id,
+        at: x.at,
+        actorId: x.actor_id,
+        actorName: x.actor_name,
+        action: x.action,
+        target: x.target,
+        ok: x.ok === 1,
+      })),
+    },
+    {
+      'content-disposition': `attachment; filename="tango-drill-backup-${iso().slice(0, 10)}.json"`,
+    },
+  )
 }
 
 async function getProgress(c: Ctx) {
@@ -612,7 +830,7 @@ async function putProgress(c: Ctx) {
     ).all<{ word_id: string }>()
     for (const r of p.results) have.add(r.word_id)
   }
-  const keep = entries.filter(([id]) => known.has(id))
+  const keep = entries.filter(([id, st]) => known.has(id) && st.lastAt !== '') // never-answered rows are not stored
   const total = await run(c, 'SELECT COUNT(*) AS n FROM progress WHERE user_id = ?', uid).first<{
     n: number
   }>()
@@ -633,7 +851,13 @@ async function putProgress(c: Ctx) {
         ),
       ),
     )
-  await audit(c, 'progress.write', true, `count=${keep.length}`)
+  const day = await run(
+    c,
+    "SELECT 1 AS x FROM audit WHERE action = 'progress.write' AND actor_id = ? AND at >= ? LIMIT 1",
+    uid,
+    iso().slice(0, 10),
+  ).first()
+  if (!day) await audit(c, 'progress.write', true, `count=${keep.length}`) // one row per user per UTC day
   return reply(200, { count: keep.length, dropped: entries.length - keep.length })
 }
 
@@ -775,6 +999,11 @@ async function admin(c: Ctx): Promise<Response> {
   }
   const p = c.path
   if (p === '/api/admin/library') return c.method === 'PUT' ? putLibrary(c) : notAllowed('PUT')
+  if (p === '/api/admin/library/history')
+    return c.method === 'GET' ? libraryHistory(c) : notAllowed('GET')
+  if (p === '/api/admin/library/restore')
+    return c.method === 'POST' ? restoreLibrary(c) : notAllowed('POST')
+  if (p === '/api/admin/export') return c.method === 'GET' ? exportAll(c) : notAllowed('GET')
   if (p === '/api/admin/audit') return c.method === 'GET' ? getAudit(c) : notAllowed('GET')
   if (p === '/api/admin/users') {
     if (c.method === 'GET') return listUsers(c)

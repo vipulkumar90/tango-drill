@@ -184,7 +184,11 @@ describe('forced PIN change', () => {
       ),
     )
     await mount(<App />)
-    await click([...el.querySelectorAll('.tool')].find((b) => b.textContent === 'Change PIN')!)
+    expect([...el.querySelectorAll('.tool')].some((b) => b.textContent === 'Change PIN')).toBe(
+      false,
+    )
+    await click([...el.querySelectorAll('.tab')].find((b) => b.textContent === 'Words')!)
+    await click(btn('Change PIN'))
     expect(el.querySelector('input[name=currentPin]')).not.toBeNull()
     await click(btn('Cancel'))
     expect(el.querySelector('.tab')).not.toBeNull()
@@ -206,7 +210,7 @@ describe('admin PIN modal and own row', () => {
       vi.fn(async (url: string) =>
         url === '/api/admin/users'
           ? json(200, users)
-          : url.startsWith('/api/admin/audit')
+          : url.startsWith('/api/admin/audit') || url.startsWith('/api/admin/library')
             ? json(200, [])
             : json(200, { id: 'n1', pin: 'ABCDEFGHJK' }),
       ),

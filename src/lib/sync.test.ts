@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { WordState } from './types'
 import { parseBackupText, parseSnapshot } from './backup'
 import { mergeDeck, mergeProgress } from './sync'
@@ -58,5 +58,51 @@ describe('sync lib', () => {
     expect(parseSnapshot({ deck: [], progress: { a: { ...st('a', '1', 1), box: 9 } } })).toBeNull()
     expect(parseSnapshot({ deck: [], progress: { a: st('b', '1', 1) } })).toBeNull()
     expect(parseSnapshot(JSON.parse('{"deck":[],"progress":{"__proto__":{}}}'))).toBeNull()
+  })
+})
+
+import { chunkByLastAt, mayLogout, pendingEntries } from './sync'
+import type { Progress } from './types'
+const ent = (id: string, lastAt: string) =>
+  ({
+    id,
+    furigana: true,
+    streak: 1,
+    box: 2,
+    dueAt: '',
+    seen: 1,
+    correct: 1,
+    miss: 0,
+    lastAt,
+  }) as Progress[string]
+
+describe('delta push', () => {
+  const local: Progress = {
+    a: ent('a', ''),
+    b: ent('b', '2026-01-01'),
+    c: ent('c', '2026-01-03'),
+    d: ent('d', '2026-01-04'),
+  }
+  it('selects only answered words newer than the marker and not already on the server', () => {
+    expect(Object.keys(pendingEntries(local, '2026-01-02', { d: local.d! }))).toEqual(['c'])
+    expect(Object.keys(pendingEntries(local, ''))).toEqual(['b', 'c', 'd'])
+  })
+  it('chunks oldest first', () => {
+    expect(chunkByLastAt(pendingEntries(local, ''), 2).map((c) => Object.keys(c))).toEqual([
+      ['b', 'c'],
+      ['d'],
+    ])
+  })
+  it('logout needs a confirmed flush or an explicit yes; cancel keeps local progress', async () => {
+    const ask = vi.fn(() => false)
+    expect(await mayLogout(async () => true, ask)).toBe(true)
+    expect(ask).not.toHaveBeenCalled()
+    expect(await mayLogout(async () => false, ask)).toBe(false)
+    expect(
+      await mayLogout(
+        async () => false,
+        () => true,
+      ),
+    ).toBe(true)
   })
 })

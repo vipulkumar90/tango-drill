@@ -23,6 +23,8 @@ const ACTIONS = [
   'user.disable',
   'user.enable',
   'library.write',
+  'library.restore',
+  'admin.export',
   'progress.write',
   'authz.denied',
 ]
@@ -210,6 +212,7 @@ function Users({ meId }: { meId: string }) {
           {t('admin.create')}
         </button>
       </form>
+      <p className="muted small">{t('admin.sealedHint')}</p>
       <p className="login-err" role="alert">
         {err}
       </p>
@@ -327,22 +330,195 @@ function Backup({ deck, onChange }: { deck: Word[]; onChange: (w: Word[]) => voi
   )
 }
 
+/** Typed confirm: the button stays disabled until `word` (case-insensitive) is typed. Escape cancels. */
+function TypedConfirm({
+  title,
+  body,
+  word,
+  alt,
+  yes,
+  onYes,
+  onCancel,
+}: {
+  title: string
+  body: string
+  word: string
+  alt?: string
+  yes: string
+  onYes: () => void
+  onCancel: () => void
+}) {
+  const t = useT()
+  const [v, setV] = useState('')
+  const x = v.trim().toLowerCase()
+  const ok = x === word.toLowerCase() || (!!alt && x === alt.toLowerCase())
+  return (
+    <div className="modal-back" onKeyDown={(e) => e.key === 'Escape' && onCancel()}>
+      <div className="modal" role="dialog" aria-modal="true" aria-labelledby="tc-title">
+        <h2 id="tc-title">{title}</h2>
+        <p>{body}</p>
+        <label className="field">
+          <span>{t('safety.type', { word })}</span>
+          <input autoFocus value={v} autoComplete="off" onChange={(e) => setV(e.target.value)} />
+        </label>
+        <div className="row">
+          <button className="btn danger" disabled={!ok} onClick={onYes}>
+            {yes}
+          </button>
+          <button className="btn" onClick={onCancel}>
+            {t('words.cancel')}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Shown when the Worker answers 409 shrink_needs_confirm: type the number removed (or DELETE) to go on. */
+export function ShrinkConfirm({
+  removed,
+  total,
+  onYes,
+  onCancel,
+}: {
+  removed: number
+  total: number
+  onYes: () => void
+  onCancel: () => void
+}) {
+  const t = useT()
+  return (
+    <TypedConfirm
+      title={t('safety.shrinkTitle')}
+      body={t('safety.shrinkBody', { removed, total })}
+      word={String(removed)}
+      alt="DELETE"
+      yes={t('safety.shrinkYes')}
+      onYes={onYes}
+      onCancel={onCancel}
+    />
+  )
+}
+
+function Safety({ getVersion, onRestored }: { getVersion: () => number; onRestored: () => void }) {
+  const t = useT()
+  const [rows, setRows] = useState<api.HistoryRow[]>([])
+  const [pick, setPick] = useState<number | null>(null)
+  const [err, setErr] = useState('')
+  const [note, setNote] = useState('')
+  const load = useCallback(() => {
+    api
+      .libraryHistory()
+      .then(setRows)
+      .catch(() => setErr(t('admin.failed')))
+  }, [t])
+  useEffect(load, [load])
+  const backup = async () => {
+    setErr('')
+    try {
+      const url = URL.createObjectURL(
+        new Blob([JSON.stringify(await api.exportAll())], { type: 'application/json' }),
+      )
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `tango-drill-backup-${new Date().toISOString().slice(0, 10)}.json`
+      a.click()
+      URL.revokeObjectURL(url)
+    } catch {
+      setErr(t('admin.failed'))
+    }
+  }
+  const restore = async (version: number) => {
+    setPick(null)
+    setErr('')
+    try {
+      await api.restoreLibrary(version, getVersion())
+      setNote(t('safety.restored', { n: version }))
+      onRestored()
+      load()
+    } catch {
+      setErr(t('admin.failed'))
+    }
+  }
+  return (
+    <section className="panel" aria-labelledby="safety-title">
+      <h2 id="safety-title">{t('safety.title')}</h2>
+      <p className="muted small">{t('safety.lead')}</p>
+      <button className="btn" onClick={() => void backup()}>
+        {t('safety.download')}
+      </button>
+      <div className="table-wrap">
+        <table className="grid">
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.version}>
+                <td>{new Date(r.at).toLocaleString()}</td>
+                <td>{r.actorName ?? '-'}</td>
+                <td>{t('safety.words', { n: r.wordCount })}</td>
+                <td>{r.note ?? ''}</td>
+                <td className="cell-actions">
+                  <button className="btn" onClick={() => setPick(r.version)}>
+                    {t('safety.restore')}
+                  </button>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {!rows.length && <p className="muted">{t('admin.empty')}</p>}
+      <p className="muted small" role="status">
+        {note}
+      </p>
+      <p className="login-err" role="alert">
+        {err}
+      </p>
+      {pick !== null && (
+        <TypedConfirm
+          title={t('safety.restoreTitle')}
+          body={t('safety.restoreBody')}
+          word="RESTORE"
+          yes={t('safety.restore')}
+          onYes={() => void restore(pick)}
+          onCancel={() => setPick(null)}
+        />
+      )}
+    </section>
+  )
+}
+
 export function Admin({
   role,
   meId,
   deck,
   onChange,
+  onChangePin,
+  getVersion = () => 0,
+  onRestored = () => {},
 }: {
   role: api.Role
   meId: string
   deck: Word[]
   onChange: (w: Word[]) => void
+  onChangePin?: () => void
+  getVersion?: () => number
+  onRestored?: () => void
 }) {
+  const t = useT()
   return (
     <AdminOnly role={role}>
       <Users meId={meId} />
+      <Safety getVersion={getVersion} onRestored={onRestored} />
       <Audit />
       <Backup deck={deck} onChange={onChange} />
+      {onChangePin && (
+        <section className="panel" aria-labelledby="acct-title">
+          <h2 id="acct-title">{t('acct.yours')}</h2>
+          <button className="btn" onClick={onChangePin}>
+            {t('pin.change')}
+          </button>
+        </section>
+      )}
     </AdminOnly>
   )
 }

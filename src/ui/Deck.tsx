@@ -56,7 +56,9 @@ export function Deck({ deck, setDeck, onDone, progress, onChange }: Props) {
   const t = useT()
   const [text, setText] = useState('')
   const [res, setRes] = useState<ParseResult | null>(null)
-  const [mode, setMode] = useState<'replace' | 'append'>(deck.length ? 'append' : 'replace')
+  // derived, so a library that loads after mount still defaults to append; replace only on an empty library
+  const [picked, setMode] = useState<'replace' | 'append' | null>(null)
+  const mode = deck.length ? (picked ?? 'append') : (picked ?? 'replace')
   const [note, setNote] = useState('')
   const [bad, setBad] = useState(false)
   const file = useRef<HTMLInputElement>(null)
