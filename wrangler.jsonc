@@ -13,7 +13,7 @@
     {
       "binding": "DB",
       "database_name": "tango-drill",
-      "database_id": "REPLACE_ME",
+      "database_id": "9e42bbe4-d6e3-4746-9e44-d0bb49a0e723",
       "migrations_dir": "migrations"
     }
   ]
