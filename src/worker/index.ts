@@ -1,6 +1,7 @@
 import { parseSnapshot } from '../lib/backup'
 import type { Progress, Word } from '../lib/types'
 import { checkPin, normPin } from './pin-policy'
+import { getStats, putStats } from './stats'
 
 export interface Env {
   DB: D1Database
@@ -26,12 +27,13 @@ const CHUNK = 500
 const ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567'
 const COOKIE = 'td_session'
 
-const reply = (status: number, body: unknown = { error: status }, extra: HeadersInit = {}) =>
+export const reply = (status: number, body: unknown = { error: status }, extra: HeadersInit = {}) =>
   new Response(JSON.stringify(body), {
     status,
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store', ...extra },
   })
-const fail = (status: number, error: string, extra?: HeadersInit) => reply(status, { error }, extra)
+export const fail = (status: number, error: string, extra?: HeadersInit) =>
+  reply(status, { error }, extra)
 
 // ---------- crypto helpers ----------
 const enc = new TextEncoder()
@@ -83,7 +85,7 @@ interface AuthUser {
   role: Role
   mustChangePin: boolean
 }
-interface Ctx {
+export interface Ctx {
   req: Request
   env: Env
   path: string
@@ -92,12 +94,12 @@ interface Ctx {
   user?: AuthUser
   setCookie?: string
 }
-const iso = (ms = Date.now()) => new Date(ms).toISOString()
-const run = (c: Ctx, sql: string, ...p: unknown[]) => c.env.DB.prepare(sql).bind(...p)
+export const iso = (ms = Date.now()) => new Date(ms).toISOString()
+export const run = (c: Ctx, sql: string, ...p: unknown[]) => c.env.DB.prepare(sql).bind(...p)
 const cookieStr = (token: string, maxAge: number) =>
   `${COOKIE}=${token}; HttpOnly; Secure; SameSite=Strict; Path=/; Max-Age=${maxAge}`
 
-async function audit(
+export async function audit(
   c: Ctx,
   action: string,
   ok: boolean,
@@ -152,7 +154,7 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v)
 
 /** JSON object body, exact key set, size-capped. */
-async function jsonBody(
+export async function jsonBody(
   c: Ctx,
   cap: number,
   keys: string[],
@@ -719,7 +721,7 @@ async function restoreLibrary(c: Ctx) {
 }
 
 async function exportAll(c: Ctx) {
-  const [u, w, p, a, v] = await c.env.DB.batch([
+  const [u, w, p, a, v, st] = await c.env.DB.batch([
     run(
       c,
       'SELECT id, name, role, created_at, last_login_at, disabled FROM users ORDER BY created_at, rowid',
@@ -731,6 +733,7 @@ async function exportAll(c: Ctx) {
       'SELECT id, at, actor_id, actor_name, action, target, ok FROM audit ORDER BY id DESC LIMIT 1000',
     ),
     run(c, "SELECT value FROM meta WHERE key = 'library_version'"),
+    run(c, 'SELECT user_id, json FROM user_stats ORDER BY user_id'),
   ])
   type R = Record<string, string | number | null>
   const words = (w!.results as R[]).map((r) => {
@@ -766,6 +769,10 @@ async function exportAll(c: Ctx) {
         wordId: x.word_id,
         state: JSON.parse(x.state as string) as unknown,
         updatedAt: x.updated_at,
+      })),
+      stats: (st!.results as R[]).map((x) => ({
+        userId: x.user_id,
+        stats: JSON.parse(x.json as string) as unknown,
       })),
       audit: (a!.results as R[]).map((x) => ({
         id: x.id,
@@ -1039,6 +1046,9 @@ async function dispatch(c: Ctx): Promise<Response> {
     case '/api/progress':
       if (method === 'GET') return need(() => getProgress(c))
       return method === 'PUT' ? need(() => putProgress(c)) : notAllowed('GET, PUT')
+    case '/api/stats':
+      if (method === 'GET') return need(() => getStats(c))
+      return method === 'PUT' ? need(() => putStats(c)) : notAllowed('GET, PUT')
   }
   return fail(404, 'not_found')
 }

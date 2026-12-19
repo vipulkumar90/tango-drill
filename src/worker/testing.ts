@@ -33,7 +33,7 @@ class Stmt {
 
 export function makeDb() {
   const raw = new DatabaseSync(':memory:')
-  for (const f of ['0001_init', '0002_must_change_pin', '0003_library_history'])
+  for (const f of ['0001_init', '0002_must_change_pin', '0003_library_history', '0004_user_stats'])
     raw.exec(readFileSync(new URL(`../../migrations/${f}.sql`, import.meta.url), 'utf8'))
   const db = {
     prepare: (sql: string) => new Stmt(raw, sql),

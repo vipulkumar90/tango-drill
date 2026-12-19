@@ -15,6 +15,8 @@ import { loadQueue, saveQueue } from '../lib/storage'
 import { FaceView, Ruby, Sentence } from './Face'
 import { needlesFor } from './highlight'
 import { useT } from './i18n'
+import { Icon } from './icons'
+import { Seal, StampBook } from './Seal'
 
 interface Cur {
   q: Question
@@ -29,6 +31,8 @@ interface Props {
   onDeck: () => void
 }
 
+/** Stops on the round rail: the last answers of this sitting. */
+const RAIL = 8
 const rng = Math.random
 const now = () => new Date().toISOString()
 
@@ -74,6 +78,7 @@ function Options({
   label: string
   onPick: (key: string) => void
 }) {
+  const t = useT()
   const [active, setActive] = useState(0)
   const refs = useRef<(HTMLButtonElement | null)[]>([])
   const n = q.options.length
@@ -110,6 +115,18 @@ function Options({
           >
             <kbd aria-hidden="true">{i + 1}</kbd>
             <FaceView f={o} />
+            {state === 'right' && (
+              <>
+                <Icon name="tick" className="mark mark-ok" />
+                <span className="sr-only">{t('drill.correct')}</span>
+              </>
+            )}
+            {state === 'wrong' && (
+              <>
+                <Icon name="cross" className="mark mark-bad" />
+                <span className="sr-only">{t('drill.wrong')}</span>
+              </>
+            )}
           </button>
         )
       })}
@@ -130,7 +147,11 @@ export function Drill({ deck, progress, setProgress, onDeck }: Props) {
       return { cur: null, err: e instanceof Error ? e.message : String(e), queue }
     }
   })
-  const [stats, setStats] = useState({ n: 0, ok: 0 })
+  const [stats, setStats] = useState<{ n: number; ok: number; hist: boolean[] }>({
+    n: 0,
+    ok: 0,
+    hist: [],
+  })
   const { cur, err, queue } = session
   const sum = useMemo(() => summary(deck, progress), [deck, progress])
 
@@ -143,7 +164,11 @@ export function Drill({ deck, progress, setProgress, onDeck }: Props) {
     const nq = opt.correct ? queue : requeueMiss(queue, after.id, rng)
     setProgress(np)
     saveQueue(nq)
-    setStats((s) => ({ n: s.n + 1, ok: s.ok + (opt.correct ? 1 : 0) }))
+    setStats((s) => ({
+      n: s.n + 1,
+      ok: s.ok + (opt.correct ? 1 : 0),
+      hist: [...s.hist, opt.correct].slice(-RAIL),
+    }))
     setSession({ cur: { ...cur, picked: key, after }, err: '', queue: nq })
   }
   const next = () => {
@@ -179,6 +204,7 @@ export function Drill({ deck, progress, setProgress, onDeck }: Props) {
   if (!deck.length)
     return (
       <section className="panel empty">
+        <StampBook />
         <p>{t('drill.empty')}</p>
         <button className="btn primary" onClick={onDeck}>
           {t('drill.addWords')}
@@ -213,16 +239,26 @@ export function Drill({ deck, progress, setProgress, onDeck }: Props) {
     <section className="drill" aria-labelledby="q-title">
       <div className="statline">
         <span>{t('drill.round', { n: queue.round })}</span>
-        <span>{pct === null ? t('drill.accuracyNone') : t('drill.accuracy', { p: pct })}</span>
-        <span>{t('drill.mastery', { a: sum.furiganaOff, b: sum.total })}</span>
+        <span
+          className="rail"
+          role="img"
+          aria-label={`${pct === null ? t('drill.accuracyNone') : t('drill.accuracy', { p: pct })}. ${t('drill.mastery', { a: sum.furiganaOff, b: sum.total })}`}
+          title={t('drill.mastery', { a: sum.furiganaOff, b: sum.total })}
+        >
+          {Array.from({ length: RAIL }, (_, i) => {
+            const r = stats.hist[i]
+            return <i key={i} className={r === undefined ? 'stop' : r ? 'stop ok' : 'stop bad'} />
+          })}
+        </span>
       </div>
 
       <div className="stage">
-        <div className="card prompt">
+        <div className="card prompt" key={`${queue.round}-${q.wordId}-${st.seen}`}>
           <h2 id="q-title" className="qtitle">
             {t(`drill.q.${q.kind}` as 'drill.q.A')}
           </h2>
           <FaceView f={q.prompt} />
+          {change === 'off' && <Seal className="land" />}
           <div className="streak">
             <span
               className="pips"
@@ -260,6 +296,7 @@ export function Drill({ deck, progress, setProgress, onDeck }: Props) {
             {picked && word && after && (
               <>
                 <p className={`verdict ${right ? 'ok' : 'bad'}`}>
+                  <Icon name={right ? 'tick' : 'cross'} className="mark" />
                   {t(right ? 'drill.correct' : 'drill.wrong')}
                 </p>
                 {change && (
@@ -279,7 +316,7 @@ export function Drill({ deck, progress, setProgress, onDeck }: Props) {
               {t('drill.next')}
             </button>
           ) : (
-            <p className="hint">{t('drill.keys')}</p>
+            <p className="sr-only">{t('drill.keys')}</p>
           )}
         </div>
       </div>

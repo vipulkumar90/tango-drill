@@ -99,3 +99,35 @@ describe('sync marker', () => {
     s.setStorageUser(null)
   })
 })
+
+describe('stats blob storage (P9)', () => {
+  it('missing, damaged and server-default data load as a valid blob; round trip keeps data', async () => {
+    const { loadStats, saveStats } = await import('./storage')
+    const { blobOf } = await import('./testkit')
+    localStorage.clear()
+    expect(loadStats().daily).toEqual({})
+    localStorage.setItem('td-stats', '{nope')
+    expect(loadStats().v).toBe(1)
+    localStorage.setItem('td-stats', JSON.stringify({ v: 1, daily: {}, settings: null }))
+    expect(loadStats().settings.goal).toBe(10)
+    const b = blobOf({ '2026-01-01': [3, 2, 9] })
+    saveStats(b)
+    expect(loadStats()).toEqual(b)
+  })
+  it('progress saved before P9 (no d / dl fields) still loads', async () => {
+    const { loadProgress } = await import('./storage')
+    const old = {
+      id: 'a|b',
+      furigana: false,
+      streak: 3,
+      box: 5,
+      dueAt: 'x',
+      seen: 9,
+      correct: 8,
+      miss: 1,
+      lastAt: 'y',
+    }
+    localStorage.setItem('td-progress', JSON.stringify({ 'a|b': old }))
+    expect(loadProgress()['a|b']).toEqual(old)
+  })
+})

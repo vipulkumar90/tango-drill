@@ -54,6 +54,8 @@ export interface WordState {
   correct: number
   miss: number
   lastAt: string
+  d?: number // distinct days with a correct answer (honest mastery); missing on old data
+  dl?: string // day key of the last counted correct day
 }
 export type Progress = Record<string, WordState>
 

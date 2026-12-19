@@ -1,4 +1,7 @@
 import type { Progress, Word } from './types'
+import type { StatsBlob } from './stats-types'
+import { emptyBlob } from './stats-types'
+import { normalizeStats } from './stats'
 import { toCsv } from './parse'
 import { emptyQueue, type Queue } from './session'
 
@@ -16,12 +19,14 @@ const K = {
 let uid = ''
 export const setStorageUser = (id: string | null) => void (uid = id ? `-${id}` : '')
 const kp = (k: 'progress' | 'queue' | 'scope') => K[k] + uid
+const statsKey = () => 'td-stats' + uid
 /** Removes every per-user key of this user plus the cached library (called on logout). */
 export function clearUserData(id: string): void {
   try {
     for (const k of ['progress', 'queue', 'scope'] as const)
       localStorage.removeItem(`${K[k]}-${id}`)
     localStorage.removeItem(`td-sync-${id}`)
+    localStorage.removeItem(`td-stats-${id}`)
     localStorage.removeItem(LIB_KEY)
     localStorage.removeItem(SESSION_KEY)
     for (const k of ['td-dest-level', 'td-dest-book']) localStorage.removeItem(k) // last-used picker values
@@ -201,6 +206,13 @@ export const loadSyncMark = (): string => {
   return typeof v === 'string' ? v : ''
 }
 export const saveSyncMark = (m: string) => write('td-sync' + uid, m)
+
+/** Stats blob (XP, streak, stamps, settings) for the current user; any damage falls back to a valid blob. Reset progress keeps it. */
+export const loadStats = (): StatsBlob => {
+  const v = read(statsKey())
+  return v === undefined ? emptyBlob() : normalizeStats(v)
+}
+export const saveStats = (b: StatsBlob) => write(statsKey(), b)
 
 export function resetProgress(): void {
   try {

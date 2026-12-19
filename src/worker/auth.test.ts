@@ -147,6 +147,13 @@ describe('role matrix', () => {
     ['GET', '/api/library', undefined, [401, 200, 200, 401, 401, 401, 200, 403]],
     ['GET', '/api/progress', undefined, [401, 200, 200, 401, 401, 401, 200, 403]],
     ['PUT', '/api/progress', { progress: {} }, [401, 200, 200, 401, 401, 401, 200, 403]],
+    ['GET', '/api/stats', undefined, [401, 200, 200, 401, 401, 401, 200, 403]],
+    [
+      'PUT',
+      '/api/stats',
+      { v: 1, daily: {}, settings: null, freezeUsed: [], stamps: {}, ach: {} },
+      [401, 200, 200, 401, 401, 401, 200, 403],
+    ],
     ['POST', '/api/auth/logout', undefined, [204, 204, 204, 204, 204, 204, 204, 204]],
     ['POST', '/api/auth/login', { pin: 'AAAAA-AAAAA' }, [401, 401, 401, 401, 401, 401, 401, 401]],
     [
@@ -1211,5 +1218,168 @@ describe('P8 security fixes', () => {
     expect((await lg(w, w.u1.pin.replace(/I/g, 'ı').replace(/S/g, 'ſ'), '7.3.3.4')).status).toBe(
       w.u1.pin.includes('I') || w.u1.pin.includes('S') ? 401 : 200,
     )
+  })
+})
+
+describe('P9.4 stats', () => {
+  const blob = (o: Record<string, unknown> = {}) => ({
+    v: 1,
+    daily: {},
+    settings: null,
+    freezeUsed: [],
+    stamps: {},
+    ach: {},
+    ...o,
+  })
+  const st = (n: number, c = n, s = 60) => ({ n, c, s })
+  const put = (w: Env_, cookie: string, body: unknown) =>
+    call(w.env, '/api/stats', { method: 'PUT', cookie, body })
+  const sett = (o: Record<string, unknown> = {}) => ({
+    goalUnit: 'min',
+    goal: 10,
+    sentence: 'tap',
+    sound: true,
+    updatedAt: 1000,
+    ...o,
+  })
+
+  it('GET default, then PUT merges per day max, settings by updatedAt, unions', async () => {
+    const w = await world()
+    expect((await call(w.env, '/api/stats', { cookie: w.user })).json).toEqual(blob())
+    const a = await put(w, w.user, {
+      ...blob(),
+      daily: { '2026-12-18': st(5, 3, 100), '2026-12-19': st(2, 2, 10) },
+      settings: sett({ goal: 20, updatedAt: 2000 }),
+      freezeUsed: ['2026-12-10'],
+      stamps: { 'N5/Book/Ch1': '2026-12-19' },
+      ach: { first_answer: '2026-12-18' },
+    })
+    expect(a.status).toBe(200)
+    const b = await put(w, w.user, {
+      ...blob(),
+      daily: { '2026-12-18': st(4, 4, 200), '2026-12-20': st(1, 0, 5) },
+      settings: sett({ goal: 5, updatedAt: 1500 }),
+      freezeUsed: ['2026-12-11', '2026-12-10'],
+      stamps: { 'N5/Book/Ch1': '2026-12-15', __proto__: '2026-12-01' },
+      ach: { first_answer: '2026-12-20', streak_3: '2026-12-20' },
+    })
+    expect(b.status).toBe(200)
+    expect(b.json.daily).toEqual({
+      '2026-12-18': st(5, 4, 200),
+      '2026-12-19': st(2, 2, 10),
+      '2026-12-20': st(1, 0, 5),
+    })
+    expect(b.json.settings.goal).toBe(20)
+    expect(b.json.freezeUsed).toEqual(['2026-12-10', '2026-12-11'])
+    expect(b.json.stamps['N5/Book/Ch1']).toBe('2026-12-15')
+    expect(b.json.ach).toEqual({ first_answer: '2026-12-18', streak_3: '2026-12-20' })
+    expect((await call(w.env, '/api/stats', { cookie: w.user })).json).toEqual(b.json)
+    expect((await call(w.env, '/api/stats', { cookie: w.other })).json).toEqual(blob())
+    const n = w.raw.prepare("SELECT COUNT(*) c FROM audit WHERE action = 'stats.write'").get()
+    expect(n).toEqual({ c: 1 })
+    expect(({} as Record<string, unknown>).polluted).toBeUndefined()
+  })
+
+  it('newer settings win; null settings never erase', async () => {
+    const w = await world()
+    await put(w, w.user, blob({ settings: sett() }))
+    expect((await put(w, w.user, blob())).json.settings.updatedAt).toBe(1000)
+    const r = await put(
+      w,
+      w.user,
+      blob({ settings: sett({ goalUnit: 'reviews', updatedAt: 3000 }) }),
+    )
+    expect(r.json.settings.goalUnit).toBe('reviews')
+  })
+
+  it('rejects bad shapes with 400 bad_stats and stores nothing', async () => {
+    const w = await world()
+    const d = '2026-12-19'
+    const bad: unknown[] = [
+      null,
+      [],
+      { ...blob(), v: 2 },
+      { ...blob(), extra: 1 },
+      { v: 1, daily: {} },
+      blob({ daily: { '2026-12-9': st(1) } }),
+      blob({ daily: { '2026-02-30': st(1) } }),
+      blob({ daily: { '2019-12-31': st(1) } }),
+      blob({ daily: { '2099-01-01': st(1) } }),
+      blob({ daily: { [d]: { n: 1, c: 2, s: 0 } } }),
+      blob({ daily: { [d]: st(20001, 0) } }),
+      blob({ daily: { [d]: { n: 1, c: 1, s: 86401 } } }),
+      blob({ daily: { [d]: { n: 1.5, c: 1, s: 0 } } }),
+      blob({ daily: { [d]: { n: -1, c: 0, s: 0 } } }),
+      blob({ daily: { [d]: { n: 1, c: 1, s: 0, x: 1 } } }),
+      blob({ daily: { [d]: { n: '1', c: 1, s: 0 } } }),
+      blob({ settings: sett({ goalUnit: 'hours' }) }),
+      blob({ settings: sett({ goal: 0 }) }),
+      blob({ settings: sett({ goal: 501 }) }),
+      blob({ settings: sett({ sentence: 'hide' }) }),
+      blob({ settings: sett({ sound: 1 }) }),
+      blob({ settings: sett({ updatedAt: Date.now() * 2 }) }),
+      blob({ settings: { ...sett(), hero: true } }),
+      blob({ freezeUsed: ['nope'] }),
+      blob({ freezeUsed: 'x' }),
+      blob({ stamps: { '': d } }),
+      blob({ stamps: { ['x'.repeat(201)]: d } }),
+      blob({ stamps: { a: 'bad' } }),
+      blob({ ach: { 'Bad-Key': d } }),
+      blob({ ach: { a: 1 } }),
+      blob({ ach: Object.fromEntries(Array.from({ length: 31 }, (_, i) => [`a${i}`, d])) }),
+    ]
+    for (const b of bad) expect([b, (await put(w, w.user, b)).status]).toEqual([b, 400])
+    expect(w.raw.prepare('SELECT COUNT(*) c FROM user_stats').get()).toEqual({ c: 0 })
+  })
+
+  it('keeps the last 400 days; body over 64 KB is 413', async () => {
+    const w = await world()
+    const daily: Record<string, unknown> = {}
+    for (let i = 0; i < 900; i++)
+      daily[new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10)] = st(1)
+    expect((await put(w, w.user, blob({ daily }))).status).toBe(400) // more than 800 keys is refused
+    const half: Record<string, unknown> = Object.fromEntries(Object.entries(daily).slice(0, 450))
+    const r = await put(w, w.user, blob({ daily: half }))
+    expect(r.status).toBe(200)
+    const keys = Object.keys(r.json.daily)
+    expect(keys.length).toBe(400)
+    expect(keys[0]).toBe('2025-02-20')
+    expect(keys.at(-1)).toBe('2026-03-26')
+    expect((await put(w, w.user, blob({ ach: { pad: 'x'.repeat(70_000) } }))).status).toBe(413)
+    const cl = await call(w.env, '/api/stats', {
+      method: 'PUT',
+      cookie: w.user,
+      rawBody: JSON.stringify(blob()),
+      headers: { 'content-length': '70000' },
+    })
+    expect(cl.status).toBe(413)
+  })
+
+  it('auth, must_change gate, origin, method', async () => {
+    const w = await world()
+    expect((await put(w, '', blob())).status).toBe(401)
+    expect((await put(w, w.mustChange, blob())).json).toEqual({ error: 'must_change_pin' })
+    expect((await call(w.env, '/api/stats', { cookie: w.mustChange })).status).toBe(403)
+    for (const origin of [null, 'https://evil.example']) {
+      const r = await call(w.env, '/api/stats', {
+        method: 'PUT',
+        cookie: w.user,
+        body: blob(),
+        origin,
+      })
+      expect(r.status).toBe(403)
+    }
+    expect((await call(w.env, '/api/stats', { method: 'DELETE', cookie: w.user })).status).toBe(405)
+    // a userId smuggled in the body is refused, never trusted
+    expect((await put(w, w.user, { ...blob(), userId: w.u2.id })).status).toBe(400)
+  })
+
+  it('export includes stats per user', async () => {
+    const w = await world()
+    await put(w, w.user, blob({ daily: { '2026-12-19': st(3) } }))
+    const r = await call(w.env, '/api/admin/export', { cookie: w.admin })
+    expect(r.json.stats).toHaveLength(1)
+    expect(r.json.stats[0].stats.daily['2026-12-19']).toEqual(st(3))
+    expect(r.json.stats[0].userId).toBe(w.u1.id)
   })
 })

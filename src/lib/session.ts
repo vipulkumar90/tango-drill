@@ -1,5 +1,7 @@
 import type { Progress, Question, Rng, Word, WordState, QuestionKind } from './types'
 import { FURIGANA_OFF_STREAK } from './types'
+import { dayKey } from './streak'
+import { isMastered } from './stats'
 
 /** Days until due per Leitner box 1..5 (idea from career-bloom leitner.ts). */
 export const BOX_DAYS = [1, 2, 4, 8, 16] as const
@@ -24,11 +26,14 @@ export function newState(w: Word, now: string): WordState {
   }
 }
 
-/** Right: streak+1; at FURIGANA_OFF_STREAK furigana=false. Wrong: furigana=true, streak=0, box-1. */
+/** Right: streak+1; at FURIGANA_OFF_STREAK furigana=false. The box rises only when the word was due (or never seen):
+ *  an early correct answer keeps box and dueAt. Wrong: furigana=true, streak=0, box-1. */
 export function applyAnswer(s: WordState, correct: boolean, now: string): WordState {
   if (correct) {
     const streak = s.streak + 1
-    const box = Math.min(5, s.box + 1) as Box
+    const rise = s.seen === 0 || s.dueAt <= now
+    const box = rise ? (Math.min(5, s.box + 1) as Box) : s.box
+    const day = dayKey(now)
     return {
       ...s,
       streak,
@@ -36,7 +41,8 @@ export function applyAnswer(s: WordState, correct: boolean, now: string): WordSt
       seen: s.seen + 1,
       correct: s.correct + 1,
       lastAt: now,
-      dueAt: dueFor(box, now),
+      dueAt: rise ? dueFor(box, now) : s.dueAt,
+      ...(s.dl !== day && { d: (s.d ?? 0) + 1, dl: day }),
       furigana: streak >= FURIGANA_OFF_STREAK ? false : s.furigana,
     }
   }
@@ -90,14 +96,19 @@ export function summary(deck: Word[], p: Progress) {
     if (!s || s.seen === 0) nw++
     else if (s.furigana) learning++
     else furiganaOff++
-    if (s && s.box === 5) mastered++
+    if (s && isMastered(s)) mastered++
   }
   return { total: deck.length, new: nw, learning, furiganaOff, mastered }
 }
 
-/** Every unlocked word once per round (shuffled, low boxes first-ish); next 10 words unlock when a round ends.
+/** Every unlocked word once per round (due first, then new, then the rest); next 10 words unlock when a round ends.
  *  Deck order = key order of `p`. Call requeueMiss after a wrong answer. */
-export function nextWordId(q: Queue, p: Progress, rng: Rng): { id: string; queue: Queue } {
+export function nextWordId(
+  q: Queue,
+  p: Progress,
+  rng: Rng,
+  now: string = new Date().toISOString(),
+): { id: string; queue: Queue } {
   const ids = Object.keys(p)
   let { order, round, unlocked } = q
   order = order.filter((id) => id in p)
@@ -105,11 +116,18 @@ export function nextWordId(q: Queue, p: Progress, rng: Rng): { id: string; queue
     if (!ids.length) return { id: '', queue: { order: [], round, unlocked } }
     unlocked = Math.min(ids.length, Math.max(unlocked, 0) + BATCH)
     round++
-    order = ids
-      .slice(0, unlocked)
+    // due words first (oldest dueAt), then new words in deck order, then the rest low boxes first-ish
+    const due = ids.filter((id) => p[id]!.seen > 0 && p[id]!.dueAt <= now)
+    due.sort((a, b) => (p[a]!.dueAt < p[b]!.dueAt ? -1 : p[a]!.dueAt > p[b]!.dueAt ? 1 : 0))
+    const dueSet = new Set(due)
+    const pool = ids.slice(0, unlocked).filter((id) => !dueSet.has(id))
+    const fresh = pool.filter((id) => p[id]!.seen === 0)
+    const rest = pool
+      .filter((id) => p[id]!.seen > 0)
       .map((id) => ({ id, k: p[id]!.box + rng() * 2.5 }))
       .sort((a, b) => a.k - b.k)
       .map((x) => x.id)
+    order = [...due, ...fresh, ...rest]
   }
   return { id: order[0]!, queue: { order: order.slice(1), round, unlocked } }
 }

@@ -1,5 +1,7 @@
 import { parseSnapshot } from './backup'
 import type { Progress, Word } from './types'
+import type { StatsBlob } from './stats-types'
+import { normalizeStats } from './stats'
 
 export type Role = 'admin' | 'user'
 export interface Me {
@@ -131,6 +133,11 @@ export async function progress(): Promise<Progress> {
   return s.progress
 }
 export const putProgress = (p: Progress) => req<unknown>('/api/progress', 'PUT', { progress: p })
+
+/** GET may return `{v:1,daily:{},settings:null,...}` for a new user; normalizeStats fills the gaps. */
+export const stats = async () => normalizeStats(await req<unknown>('/api/stats'))
+export const putStats = async (b: StatsBlob) =>
+  normalizeStats(await req<unknown>('/api/stats', 'PUT', b))
 
 export const users = () => req<AdminUser[]>('/api/admin/users')
 export const createUser = (name: string, role: Role) =>

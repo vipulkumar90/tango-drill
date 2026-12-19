@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { ApiError, errorKey } from '../lib/api'
 import { useT } from './i18n'
+import { Seal } from './Seal'
 import './account.css'
 
 /** The PIN lives only in this component's state: never written to storage or logged. */
@@ -33,6 +34,7 @@ export function Login({ onSubmit }: { onSubmit: (pin: string) => Promise<void> }
 
   return (
     <main className="login">
+      <Seal className="login-seal" />
       <h1 className="brand">
         <span lang="ja" className="jp">
           単語

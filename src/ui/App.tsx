@@ -28,6 +28,7 @@ import { mayLogout } from '../lib/sync'
 import { useProgressSync } from './useProgressSync'
 import { useT } from './i18n'
 import { useLang, useTheme } from './prefs'
+import { Icon } from './icons'
 import './account.css'
 
 // TODO i18n: move to a sync.* key (EN/JA)
@@ -257,7 +258,8 @@ export function Main({
               aria-current={shown === s ? 'page' : undefined}
               onClick={() => setScreen(s)}
             >
-              {t(`nav.${s}`)}
+              <Icon name={s} />
+              <span>{t(`nav.${s}`)}</span>
             </button>
           ))}
         </nav>
@@ -280,18 +282,7 @@ export function Main({
           )}
           <button className="tool" aria-label={t('acct.logout')} onClick={() => void logout()}>
             <span className="tool-long">{t('acct.logout')}</span>
-            <svg
-              className="tool-ico"
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-            >
-              <path d="M9 4H5v16h4M16 8l4 4-4 4M20 12H9" />
-            </svg>
+            <Icon name="logout" className="tool-ico" size={20} />
           </button>
           <button
             className="tool"
@@ -310,24 +301,7 @@ export function Main({
             title={t(theme === 'dark' ? 'theme.toLight' : 'theme.toDark')}
             onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
           >
-            <svg
-              width="20"
-              height="20"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="2"
-              aria-hidden="true"
-            >
-              {theme === 'dark' ? (
-                <>
-                  <circle cx="12" cy="12" r="4" />
-                  <path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2" />
-                </>
-              ) : (
-                <path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z" />
-              )}
-            </svg>
+            <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={20} />
           </button>
         </div>
       </header>
