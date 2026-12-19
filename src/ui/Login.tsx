@@ -2,11 +2,14 @@ import { useRef, useState } from 'react'
 import { ApiError, errorKey } from '../lib/api'
 import { useT } from './i18n'
 import { Seal } from './Seal'
+import { Icon } from './icons'
+import { useTheme } from './prefs'
 import './account.css'
 
 /** The PIN lives only in this component's state: never written to storage or logged. */
 export function Login({ onSubmit }: { onSubmit: (pin: string) => Promise<void> }) {
   const t = useT()
+  const [theme, setTheme] = useTheme()
   const [pin, setPin] = useState('')
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -34,6 +37,14 @@ export function Login({ onSubmit }: { onSubmit: (pin: string) => Promise<void> }
 
   return (
     <main className="login">
+      <button
+        type="button"
+        className="tool login-theme"
+        aria-label={t(theme === 'dark' ? 'theme.toLight' : 'theme.toDark')}
+        onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+      >
+        <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={20} />
+      </button>
       <Seal className="login-seal" />
       <h1 className="brand">
         <span lang="ja" className="jp">

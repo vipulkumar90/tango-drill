@@ -24,6 +24,12 @@ describe('i18n', () => {
     )
     expect(translate('ja', 'deck.summary', { ok: 1, bad: 1 })).toBe('1語を読み込み、1行を除外')
   })
+  it('plural helper covers verbs and nouns (EN only)', () => {
+    expect(translate('en', 'insight.due', { n: 1 })).toMatch(/^1 word is due\./)
+    expect(translate('en', 'insight.due', { n: 3 })).toMatch(/^3 words are due\./)
+    expect(translate('en', 'insight.leech', { n: 1 })).toMatch(/^1 word keeps slipping/)
+    expect(translate('en', 'insight.tomorrow', { n: 1 })).toMatch(/1 review due/)
+  })
   it('fills placeholders', () => {
     expect(translate('en', 'drill.round', { n: 3 })).toBe('Round 3')
   })

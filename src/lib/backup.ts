@@ -8,7 +8,7 @@ export interface Snapshot {
   gone?: Record<string, string>
 }
 export const MAX_BYTES = 1_000_000
-const MAX_WORDS = 10_000
+const MAX_WORDS = 20_000 // = the Worker's MAX_LIB_WORDS: a client must load everything the server accepts
 const MAX_STR = 1_000
 const MAX_TAGS = 20
 

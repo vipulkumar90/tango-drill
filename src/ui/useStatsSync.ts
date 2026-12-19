@@ -22,7 +22,7 @@ export function useStatsSync() {
   const [confirmedJson, setConfirmedJson] = useState('')
   const timer = useRef(0)
   const inflight = useRef<Promise<boolean> | null>(null)
-  const runRef = useRef<() => Promise<boolean>>(async () => false)
+  const runRef = useRef<(pull?: boolean) => Promise<boolean>>(async () => false)
 
   const set = useCallback((next: StatsBlob) => {
     if (next === latest.current) return
@@ -32,40 +32,48 @@ export function useStatsSync() {
   }, [])
   const update = useCallback((fn: (b: StatsBlob) => StatsBlob) => set(fn(latest.current)), [set])
 
-  const run = useCallback(async (): Promise<boolean> => {
-    window.clearTimeout(timer.current)
-    if (inflight.current) await inflight.current.catch(() => {})
-    const go = async () => {
-      try {
-        const clean = normalizeStats(latest.current) // drops future days / clamps updatedAt the server would refuse
-        if (JSON.stringify(clean) !== JSON.stringify(latest.current)) set(clean)
-        const merged = mergeStats(latest.current, await api.stats())
-        const sent = JSON.stringify(merged)
-        const reply = await api.putStats(merged)
-        // the server's merge is authoritative; keep anything answered while the request was in flight
-        set(mergeStats(latest.current, reply))
-        confirmed.current = sent
-        setConfirmedJson(sent)
-        setState('ok')
-        return JSON.stringify(latest.current) === sent
-      } catch (e) {
-        const status = e instanceof api.ApiError ? e.status : 0
-        const refused =
-          status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429
-        setState(refused ? 'failed' : 'offline')
-        if (!refused && status !== 401)
-          timer.current = window.setTimeout(() => void runRef.current(), RETRY)
-        return false
+  const run = useCallback(
+    async (pull = false): Promise<boolean> => {
+      window.clearTimeout(timer.current)
+      if (inflight.current) await inflight.current.catch(() => {})
+      const go = async () => {
+        try {
+          const clean = normalizeStats(latest.current) // drops future days / clamps updatedAt the server would refuse
+          if (JSON.stringify(clean) !== JSON.stringify(latest.current)) set(clean)
+          // GET only at start / on focus / on retry; debounced pushes send local state (the server merges anyway)
+          const remote = pull ? await api.stats() : null
+          const merged = remote ? mergeStats(latest.current, remote) : latest.current
+          const sent = JSON.stringify(merged)
+          if (!remote && sent === confirmed.current) return true // nothing new since the last confirmed PUT
+          // the server already holds everything: no PUT (an idle page load is one call)
+          const reply =
+            remote && sent === JSON.stringify(remote) ? remote : await api.putStats(merged)
+          // the server's merge is authoritative; keep anything answered while the request was in flight
+          set(mergeStats(latest.current, reply))
+          confirmed.current = sent
+          setConfirmedJson(sent)
+          setState('ok')
+          return JSON.stringify(latest.current) === sent
+        } catch (e) {
+          const status = e instanceof api.ApiError ? e.status : 0
+          const refused =
+            status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429
+          setState(refused ? 'failed' : 'offline')
+          if (!refused && status !== 401)
+            timer.current = window.setTimeout(() => void runRef.current(true), RETRY)
+          return false
+        }
       }
-    }
-    const p = go()
-    inflight.current = p
-    try {
-      return await p
-    } finally {
-      if (inflight.current === p) inflight.current = null
-    }
-  }, [set])
+      const p = go()
+      inflight.current = p
+      try {
+        return await p
+      } finally {
+        if (inflight.current === p) inflight.current = null
+      }
+    },
+    [set],
+  )
   useEffect(() => {
     runRef.current = run
   }, [run])
@@ -75,8 +83,8 @@ export function useStatsSync() {
     return () => window.clearTimeout(timer.current)
   }, [blob, run])
   useEffect(() => {
-    const first = window.setTimeout(() => void run(), 0)
-    const vis = () => document.visibilityState === 'visible' && void run()
+    const first = window.setTimeout(() => void run(true), 0)
+    const vis = () => document.visibilityState === 'visible' && void run(true)
     document.addEventListener('visibilitychange', vis)
     return () => {
       window.clearTimeout(first)

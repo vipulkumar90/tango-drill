@@ -24,6 +24,8 @@ const ACTIONS = [
   'user.enable',
   'library.write',
   'library.restore',
+  'library.shrink_blocked',
+  'stats.write',
   'admin.export',
   'progress.write',
   'authz.denied',
@@ -140,7 +142,7 @@ function Users({ meId }: { meId: string }) {
     <section className="panel" aria-labelledby="users-title">
       <h2 id="users-title">{t('admin.users')}</h2>
       <div className="table-wrap">
-        <table className="grid">
+        <table className="grid cards">
           <thead>
             <tr>
               <th>{t('admin.name')}</th>
@@ -358,7 +360,7 @@ function TypedConfirm({
         <h2 id="tc-title">{title}</h2>
         <p>{body}</p>
         <label className="field">
-          <span>{t('safety.type', { word })}</span>
+          <span>{alt ? t('safety.typeAlt', { word, alt }) : t('safety.type', { word })}</span>
           <input autoFocus value={v} autoComplete="off" onChange={(e) => setV(e.target.value)} />
         </label>
         <div className="row">
@@ -422,8 +424,10 @@ function Safety({ getVersion, onRestored }: { getVersion: () => number; onRestor
       const a = document.createElement('a')
       a.href = url
       a.download = `tango-drill-backup-${new Date().toISOString().slice(0, 10)}.json`
+      document.body.append(a) // detached anchors are ignored by some Safari/Firefox builds
       a.click()
-      URL.revokeObjectURL(url)
+      a.remove()
+      setTimeout(() => URL.revokeObjectURL(url), 30_000)
     } catch {
       setErr(t('admin.failed'))
     }
@@ -436,8 +440,12 @@ function Safety({ getVersion, onRestored }: { getVersion: () => number; onRestor
       setNote(t('safety.restored', { n: version }))
       onRestored()
       load()
-    } catch {
-      setErr(t('admin.failed'))
+    } catch (e) {
+      setErr(
+        e instanceof api.ApiError && e.code === 'snapshot_unavailable_confirm'
+          ? t('safety.noSnap')
+          : t('admin.failed'),
+      )
     }
   }
   return (

@@ -476,8 +476,8 @@ span.kcard {
 .me-ach .got .ico {
   color: var(--ok);
 }
+/* no opacity: it dropped the muted text below 4.5:1 */
 .me-ach .lock {
-  opacity: 0.6;
   border-style: dashed;
 }
 

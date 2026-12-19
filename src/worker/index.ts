@@ -1,5 +1,5 @@
 import { parseSnapshot } from '../lib/backup'
-import type { Progress, Word } from '../lib/types'
+import type { Word } from '../lib/types'
 import { checkPin, normPin } from './pin-policy'
 import { getStats, putStats } from './stats'
 
@@ -488,7 +488,11 @@ async function changePin(c: Ctx) {
 
 const WORD_COLS = 'id, kanji, reading, meaning, sentence, path, tags, mtime'
 type Row = (string | null)[]
-const SNAP_MAX = 1_500_000 // D1 row limit is 2 MB
+const SNAP_ROW = 1_000_000 // bytes per snapshot row; D1 row limit is 2 MB, so a bigger library is stored as several parts
+/** Largest library (bytes) that is snapshotted at all. Mutable only so tests can lower it. */
+export const LIMITS = { snapTotal: 8_000_000 }
+// usable = restorable: a row with neither json nor parts is an empty shell and never counts for retention
+const USABLE = '(json IS NOT NULL OR parts > 0)'
 const KEEP_SNAPSHOTS = 30
 const KEEP_DAYS = 90
 const wordRow = (w: Word): Row => [
@@ -552,7 +556,8 @@ async function writeLibrary(
     (r) =>
       [r.id!, r.kanji!, r.reading!, r.meaning!, r.sentence!, r.path!, r.tags!, r.mtime!] as Row,
   )
-  const have = new Map(cur.map((r) => [r[0]!, JSON.stringify(r)]))
+  const curStr = cur.map((r) => JSON.stringify(r)) // stringified once: used for the diff and the snapshot
+  const have = new Map(cur.map((r, i) => [r[0]!, curStr[i]!]))
   const nextIds = new Set(next.map((r) => r[0]!))
   const added: Row[] = []
   const updated: Row[] = []
@@ -565,39 +570,84 @@ async function writeLibrary(
   const changed = { added: added.length, updated: updated.length, removed: removed.length }
   if (!changed.added && !changed.updated && !changed.removed)
     return reply(200, { version, changed })
-  if (
-    o.guard &&
-    !o.confirm &&
-    (removed.length > Math.max(20, cur.length / 10) || (next.length === 0 && cur.length > 0))
-  ) {
-    await audit(c, 'library.shrink_blocked', false, `-${removed.length} of ${cur.length}`)
-    return reply(409, { error: 'shrink_needs_confirm', removed: removed.length, total: cur.length })
+  const big =
+    removed.length > Math.max(20, cur.length / 10) ||
+    updated.length > Math.max(20, cur.length / 10) ||
+    (next.length === 0 && cur.length > 0)
+  if (o.guard && !o.confirm && big) {
+    await audit(
+      c,
+      'library.shrink_blocked',
+      false,
+      `-${removed.length} ~${updated.length} of ${cur.length}`,
+    )
+    return reply(409, {
+      error: 'shrink_needs_confirm',
+      removed: removed.length,
+      updated: updated.length,
+      total: cur.length,
+    })
   }
   const v = String(base)
   const now = iso()
-  let json: string | null = JSON.stringify(cur)
-  let note = o.note
-  if (enc.encode(json).length > SNAP_MAX) {
-    json = null
-    note = 'snapshot skipped: too large'
+  let single: string | null = null
+  const parts: string[] = []
+  if (cur.length) {
+    const all = '[' + curStr.join(',') + ']'
+    const bytes = all.length * 3 > Math.min(SNAP_ROW, LIMITS.snapTotal) ? enc.encode(all).length : 0 // 3 bytes/char bounds UTF-8
+    if (bytes > LIMITS.snapTotal) {
+      // too large to keep: noSnap below
+    } else if (bytes <= SNAP_ROW) single = all
+    else {
+      let grp: string[] = []
+      let size = 0
+      for (const s of curStr) {
+        const n = enc.encode(s).length
+        if (grp.length && size + n > SNAP_ROW) {
+          parts.push('[' + grp.join(',') + ']')
+          grp = []
+          size = 0
+        }
+        grp.push(s)
+        size += n
+      }
+      parts.push('[' + grp.join(',') + ']')
+    }
   }
+  const noSnap = cur.length > 0 && single === null && parts.length === 0
+  // Never write over state that cannot be restored: refuse restore, bulk and confirmed shrink saves.
+  if (noSnap && (!o.guard || big)) return reply(409, { error: 'snapshot_unavailable_confirm' })
   const stmts = []
-  if (cur.length)
+  if (!noSnap && cur.length) {
     stmts.push(
       run(
         c,
-        `INSERT OR IGNORE INTO library_snapshots (version, at, actor_id, actor_name, word_count, note, json)
-         SELECT ?,?,?,?,?,?,? WHERE ${VER}`,
+        `INSERT OR IGNORE INTO library_snapshots (version, at, actor_id, actor_name, word_count, note, json, parts)
+         SELECT ?,?,?,?,?,?,?,? WHERE ${VER}`,
         base,
         now,
         c.user!.id,
         c.user!.name,
         cur.length,
-        note,
-        json,
+        o.note,
+        single,
+        parts.length,
         v,
       ),
     )
+    parts.forEach((json, i) =>
+      stmts.push(
+        run(
+          c,
+          `INSERT OR IGNORE INTO library_snapshot_parts (version, part, json) SELECT ?,?,? WHERE ${VER}`,
+          base,
+          i,
+          json,
+          v,
+        ),
+      ),
+    )
+  }
   for (let i = 0; i < added.length + updated.length; i += 200)
     stmts.push(
       run(
@@ -627,11 +677,16 @@ async function writeLibrary(
     run(
       c,
       `DELETE FROM library_snapshots WHERE ${VER}
-         AND version NOT IN (SELECT version FROM library_snapshots ORDER BY version DESC LIMIT ?)
-         AND version NOT IN (SELECT MAX(version) FROM library_snapshots WHERE at >= ? GROUP BY substr(at, 1, 10))`,
+         AND version NOT IN (SELECT version FROM library_snapshots WHERE ${USABLE} ORDER BY version DESC LIMIT ?)
+         AND version NOT IN (SELECT MIN(version) FROM library_snapshots WHERE ${USABLE} AND at >= ? GROUP BY substr(at, 1, 10))`,
       v,
       KEEP_SNAPSHOTS,
       iso(Date.now() - KEEP_DAYS * DAY),
+    ),
+    run(
+      c,
+      `DELETE FROM library_snapshot_parts WHERE ${VER} AND version NOT IN (SELECT version FROM library_snapshots)`,
+      v,
     ),
     run(
       c,
@@ -643,7 +698,7 @@ async function writeLibrary(
   const res = await c.env.DB.batch(stmts)
   if (res[res.length - 1]!.meta.changes !== 1)
     return reply(409, { error: 'conflict', version: await metaVersion(c) })
-  if (json === null) await audit(c, 'library.snapshot_skipped', false, `v=${base} too large`)
+  if (noSnap) await audit(c, 'library.snapshot_skipped', false, `v=${base} too large`)
   await audit(
     c,
     o.action,
@@ -686,7 +741,7 @@ async function putLibrary(c: Ctx) {
 async function libraryHistory(c: Ctx) {
   const r = await run(
     c,
-    `SELECT version, at, actor_name, word_count, note FROM library_snapshots ORDER BY version DESC LIMIT 60`,
+    `SELECT version, at, actor_name, word_count, note FROM library_snapshots WHERE ${USABLE} ORDER BY version DESC LIMIT 60`,
   ).all<{
     version: number
     at: string
@@ -712,12 +767,23 @@ async function restoreLibrary(c: Ctx) {
   const ver = baseOf(b.version)
   const base = baseOf(b.baseVersion)
   if (ver === null || base === null) return fail(400, 'bad_version')
-  const s = await run(c, 'SELECT json FROM library_snapshots WHERE version = ?', ver).first<{
+  const s = await run(c, 'SELECT json, parts FROM library_snapshots WHERE version = ?', ver).first<{
     json: string | null
+    parts: number
   }>()
   if (!s) return fail(404, 'not_found')
-  if (s.json === null) return fail(409, 'snapshot_unavailable')
-  return writeLibrary(c, JSON.parse(s.json) as Row[], base, {
+  let rows: Row[]
+  if (s.json !== null) rows = JSON.parse(s.json) as Row[]
+  else if (s.parts > 0) {
+    const p = await run(
+      c,
+      'SELECT json FROM library_snapshot_parts WHERE version = ? ORDER BY part',
+      ver,
+    ).all<{ json: string }>()
+    if (p.results.length !== s.parts) return fail(409, 'snapshot_unavailable')
+    rows = p.results.flatMap((x) => JSON.parse(x.json) as Row[])
+  } else return fail(409, 'snapshot_unavailable')
+  return writeLibrary(c, rows, base, {
     guard: false,
     confirm: true,
     action: 'library.restore',
@@ -755,44 +821,48 @@ async function exportAll(c: Ctx) {
     return o
   })
   await audit(c, 'admin.export', true)
-  return reply(
-    200,
-    {
-      exportedAt: iso(),
-      schema: 2,
-      users: (u!.results as R[]).map((x) => ({
-        id: x.id,
-        name: x.name,
-        role: x.role,
-        createdAt: x.created_at,
-        lastLoginAt: x.last_login_at,
-        disabled: x.disabled === 1,
-      })),
-      library: { version: Number((v!.results[0] as R | undefined)?.value ?? 0), words },
-      progress: (p!.results as R[]).map((x) => ({
-        userId: x.user_id,
-        wordId: x.word_id,
-        state: JSON.parse(x.state as string) as unknown,
-        updatedAt: x.updated_at,
-      })),
-      stats: (st!.results as R[]).map((x) => ({
-        userId: x.user_id,
-        stats: JSON.parse(x.json as string) as unknown,
-      })),
-      audit: (a!.results as R[]).map((x) => ({
-        id: x.id,
-        at: x.at,
-        actorId: x.actor_id,
-        actorName: x.actor_name,
-        action: x.action,
-        target: x.target,
-        ok: x.ok === 1,
-      })),
-    },
-    {
+  // progress and stats are stored as validated JSON text: spliced in unparsed (CPU: parse+stringify of 60k rows was ~29 ms)
+  const J = JSON.stringify
+  const rawProgress = (p!.results as R[])
+    .map(
+      (x) =>
+        `{"userId":${J(x.user_id)},"wordId":${J(x.word_id)},"state":${x.state as string},"updatedAt":${J(x.updated_at)}}`,
+    )
+    .join(',')
+  const rawStats = (st!.results as R[])
+    .map((x) => `{"userId":${J(x.user_id)},"stats":${x.json as string}}`)
+    .join(',')
+  const body = J({
+    exportedAt: iso(),
+    schema: 2,
+    users: (u!.results as R[]).map((x) => ({
+      id: x.id,
+      name: x.name,
+      role: x.role,
+      createdAt: x.created_at,
+      lastLoginAt: x.last_login_at,
+      disabled: x.disabled === 1,
+    })),
+    library: { version: Number((v!.results[0] as R | undefined)?.value ?? 0), words },
+    audit: (a!.results as R[]).map((x) => ({
+      id: x.id,
+      at: x.at,
+      actorId: x.actor_id,
+      actorName: x.actor_name,
+      action: x.action,
+      target: x.target,
+      ok: x.ok === 1,
+    })),
+  })
+  return new Response(`${body.slice(0, -1)},"progress":[${rawProgress}],"stats":[${rawStats}]}`, {
+    status: 200,
+    headers: {
+      'content-type': 'application/json',
+      'cache-control': 'no-store',
+      'x-content-type-options': 'nosniff',
       'content-disposition': `attachment; filename="tango-drill-backup-${iso().slice(0, 10)}.json"`,
     },
-  )
+  })
 }
 
 async function getProgress(c: Ctx) {
@@ -804,9 +874,18 @@ async function getProgress(c: Ctx) {
     word_id: string
     state: string
   }>()
-  const progress: Progress = Object.create(null) as Progress
-  for (const r of rows.results) progress[r.word_id] = JSON.parse(r.state) as Progress[string]
-  return reply(200, { progress: { ...progress } })
+  // state is validated JSON text: spliced in unparsed
+  return new Response(
+    `{"progress":{${rows.results.map((r) => `${JSON.stringify(r.word_id)}:${r.state}`).join(',')}}}`,
+    {
+      status: 200,
+      headers: {
+        'content-type': 'application/json',
+        'cache-control': 'no-store',
+        'x-content-type-options': 'nosniff',
+      },
+    },
+  )
 }
 
 const ISO_RE = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?Z$/

@@ -39,6 +39,9 @@ export function chunkByLastAt(p: Progress, size = 2000): Progress[] {
   return out
 }
 /** Logout gate: leave only if the flush was confirmed by the server or the user accepts losing the tail. */
-export async function mayLogout(flush: () => Promise<boolean>, confirmLoss: () => boolean) {
-  return (await flush()) || confirmLoss()
+export async function mayLogout(
+  flush: () => Promise<boolean>,
+  confirmLoss: () => boolean | Promise<boolean>,
+) {
+  return (await flush()) || (await confirmLoss())
 }

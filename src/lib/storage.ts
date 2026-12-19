@@ -2,6 +2,7 @@ import type { Progress, Word } from './types'
 import type { StatsBlob } from './stats-types'
 import { emptyBlob } from './stats-types'
 import { normalizeStats } from './stats'
+import { parseSnapshot } from './backup'
 import { toCsv } from './parse'
 import { emptyQueue, type Queue } from './session'
 
@@ -80,8 +81,11 @@ export interface LibCache {
 }
 export function loadLib(): LibCache {
   const v = read(LIB_KEY)
-  if (!isObj(v) || !num(v.version) || !Array.isArray(v.words)) return { version: 0, words: [] }
-  return { version: v.version as number, words: v.words as Word[] }
+  const s = isObj(v) && num(v.version) ? parseSnapshot({ deck: v.words, progress: {} }) : null
+  // a bad cache (tampering, extension, format change) must not crash every load: version 0 forces a full fetch
+  return s
+    ? { version: (v as { version: number }).version, words: s.deck }
+    : { version: 0, words: [] }
 }
 export const saveLib = (c: LibCache) => write(LIB_KEY, c)
 
@@ -204,7 +208,8 @@ export function savePref(name: 'theme' | 'lang', v: string): boolean {
 /** lastAt of the newest entry the server has confirmed for this user ('' = none yet). */
 export const loadSyncMark = (): string => {
   const v = read('td-sync' + uid)
-  return typeof v === 'string' ? v : ''
+  // clamp to now: a marker set by a clock that ran ahead would hide later answers as already synced
+  return typeof v === 'string' ? (v > new Date().toISOString() ? new Date().toISOString() : v) : ''
 }
 export const saveSyncMark = (m: string) => write('td-sync' + uid, m)
 

@@ -239,3 +239,45 @@
     display: none;
   }
 }
+
+.login-theme {
+  justify-self: end;
+}
+/* P9 review polish: 44px targets, readable disabled primary, Users table as cards on phones */
+.field.inline select,
+.credits a {
+  min-height: 44px;
+}
+.credits a {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--s1);
+}
+.btn.primary:disabled {
+  background: var(--muted);
+  border-color: var(--muted);
+  opacity: 1;
+}
+@media (max-width: 639px) {
+  .grid.cards {
+    min-width: 0;
+  }
+  .grid.cards thead {
+    display: none;
+  }
+  .grid.cards tr {
+    display: block;
+    padding: var(--s2) 0;
+    border-bottom: 1px solid var(--line);
+  }
+  .grid.cards td {
+    display: inline-block;
+    border: 0;
+    padding: var(--s1) var(--s2);
+  }
+  .grid.cards .cell-actions {
+    display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+}

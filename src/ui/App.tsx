@@ -32,7 +32,8 @@ import { Admin, AdminOnly, ShrinkConfirm } from './Admin'
 import { Login } from './Login'
 import { ChangePin } from './ChangePin'
 import { useAccount } from './useAccount'
-import { mayLogout } from '../lib/sync'
+import { mayLogout, mergeDeck } from '../lib/sync'
+import { ConfirmDialog } from './ConfirmDialog'
 import { useProgressSync } from './useProgressSync'
 import { useT } from './i18n'
 import { useLang, useTheme } from './prefs'
@@ -76,7 +77,8 @@ export function App() {
         }}
         onLogout={() => {
           setChanging(false)
-          void signOut().then(() => clearSession(me))
+          // keep the per-user td-*-<id> data: this screen cannot flush (a must-change session gets 403 on every PUT)
+          void signOut()
         }}
         onCancel={me.mustChangePin ? undefined : () => setChanging(false)}
       />
@@ -233,10 +235,11 @@ export function Main({
       const c = await api.libraryIfChanged(version.current)
       setLibLoaded(true)
       if (c && c.version !== version.current) applyLib(c)
-    } catch {
-      /* offline: keep the cached library */
+    } catch (e) {
+      // offline: keep the cached library; a 502 means the data is invalid or too big, say so
+      if (e instanceof api.ApiError && e.status === 502) setLibErr(t('acct.libBig'))
     }
-  }, [applyLib])
+  }, [applyLib, t])
   useEffect(() => {
     const first = window.setTimeout(() => void fetchLib(), 0)
     const vis = () => document.visibilityState === 'visible' && void fetchLib()
@@ -248,26 +251,32 @@ export function Main({
   }, [fetchLib])
 
   /** Every library change goes through here (admin only): progress rebuilt, scope pruned, then pushed to the server. */
-  const commit = (next: Word[]) => {
+  const commit = (next: Word[], onSaved?: () => void) => {
     if (role !== 'admin') return // the Worker rejects it anyway
     const p = buildProgress(next, progress, new Date().toISOString())
     const sc = scope.filter((e) => next.some((w) => inScope(w, [e])))
-    saveLib({ version: version.current, words: next })
+    saveLib({ version: 0, words: next }) // not acknowledged yet: version 0 makes the next fetch a full one
     saveProgress(p)
     setDeckRaw(next)
     setProgress(p)
     if (sc.length !== scope.length) changeScope(sc)
     else setEpoch((e) => e + 1)
-    push(next, false, deck)
+    push(next, false, deck, onSaved)
   }
   /** Send the library; a 409 shrink_needs_confirm asks the admin to type a confirmation first. */
-  const push = (next: Word[], confirmShrink: boolean, before: Word[]) => {
+  const push = (next: Word[], confirmShrink: boolean, before: Word[], onSaved?: () => void) => {
+    // serialised: a second quick edit must start from the version the first one produced
+    queue.current = queue.current.then(() => pushNow(next, confirmShrink, before, onSaved))
+  }
+  const queue = useRef<Promise<void>>(Promise.resolve())
+  const pushNow = (next: Word[], confirmShrink: boolean, before: Word[], onSaved?: () => void) =>
     api
       .putLibraryConfirmed(version.current, next, confirmShrink)
       .then((r) => {
         version.current = r.version
         saveLib({ version: r.version, words: next })
         setLibErr('')
+        onSaved?.()
       })
       .catch((e: unknown) => {
         if (api.isShrinkNeeded(e)) {
@@ -275,13 +284,16 @@ export function Main({
           setShrink({ next, before, removed: before.filter((w) => !keep.has(w.id)).length })
           return
         }
-        setLibErr(t('acct.libErr'))
-        void api
+        setLibErr(
+          e instanceof api.ApiError && e.code === 'snapshot_unavailable_confirm'
+            ? t('safety.noSnap')
+            : t('acct.libErr'),
+        )
+        return api
           .library()
           .then(applyLib)
           .catch(() => {})
       })
-  }
   const setDeck = (w: Word[]) => {
     commit(w)
     setScreen('drill')
@@ -316,20 +328,23 @@ export function Main({
   const logout = async () => {
     // never wipe an unsynced tail silently; Cancel (default) stays signed in
     const flushAll = async () => (await sync.flush()) && (await stats.flush())
-    if (!(await mayLogout(flushAll, () => window.confirm(t('acct.lossWarn'))))) return
+    const ask = () => new Promise<boolean>((resolve) => setLossAsk(() => resolve))
+    if (!(await mayLogout(flushAll, ask))) return
     await signOut()
     clearSession(me)
   }
   // server library empty or smaller than the old local deck
   const hasLocal = libLoaded && role === 'admin' && legacy.length > deck.length
-  const uploadLocal = () => {
-    commit(legacy)
-    try {
-      localStorage.removeItem('td-deck')
-    } catch {
-      /* ignore */
-    }
-  }
+  const [lossAsk, setLossAsk] = useState<((leave: boolean) => void) | null>(null)
+  // append, never replace; the local copy goes only after the server confirmed the save
+  const uploadLocal = () =>
+    commit(mergeDeck(deck, legacy), () => {
+      try {
+        localStorage.removeItem('td-deck')
+      } catch {
+        /* ignore */
+      }
+    })
 
   return (
     <div className="app">
@@ -533,6 +548,18 @@ export function Main({
         )}
       </main>
       <Toasts items={toasts} clear={clearToasts} />
+      {lossAsk && (
+        <ConfirmDialog
+          title={t('acct.lossTitle')}
+          body={t('acct.lossWarn')}
+          stay={t('acct.lossStay')}
+          leave={t('acct.lossLeave')}
+          onChoose={(leave) => {
+            lossAsk(leave)
+            setLossAsk(null)
+          }}
+        />
+      )}
       <footer className="credits muted small">
         <a href="https://www.edrdg.org/jmdict/j_jmdict.html" rel="noopener">
           JMdict

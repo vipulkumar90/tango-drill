@@ -52,10 +52,13 @@ export const setMustChangeHandler = (f: () => void) => void (onMustChange = f)
 /** A request that has not answered by now counts as a network failure (status 0). */
 export const TIMEOUT_MS = 6000
 
-async function req<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+/** Big library saves, restores and exports get longer than a normal call (P9 review F4). */
+const SLOW_MS = 30_000
+
+async function req<T>(path: string, method = 'GET', body?: unknown, ms = TIMEOUT_MS): Promise<T> {
   let r: Response
   const ctl = new AbortController()
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS)
+  const timer = setTimeout(() => ctl.abort(), ms)
   try {
     r = await fetch(path, {
       method,
@@ -124,7 +127,7 @@ export async function library(): Promise<Library> {
   return { version: r.version, words: s.deck }
 }
 export const putLibrary = (baseVersion: number, words: Word[]) =>
-  req<{ version: number }>('/api/admin/library', 'PUT', { baseVersion, words })
+  req<{ version: number }>('/api/admin/library', 'PUT', { baseVersion, words }, SLOW_MS)
 
 export async function progress(): Promise<Progress> {
   const r = await req<{ progress: unknown }>('/api/progress')
@@ -197,11 +200,16 @@ export interface HistoryRow {
 }
 /** PUT that carries the shrink confirmation; a 409 `shrink_needs_confirm` has ApiError.code set. */
 export const putLibraryConfirmed = (baseVersion: number, words: Word[], confirmShrink: boolean) =>
-  req<{ version: number }>('/api/admin/library', 'PUT', { baseVersion, words, confirmShrink })
+  req<{ version: number }>(
+    '/api/admin/library',
+    'PUT',
+    { baseVersion, words, confirmShrink },
+    SLOW_MS,
+  )
 export const libraryHistory = () => req<HistoryRow[]>('/api/admin/library/history')
 export const restoreLibrary = (version: number, baseVersion: number) =>
-  req<{ version: number }>('/api/admin/library/restore', 'POST', { version, baseVersion })
-export const exportAll = () => req<unknown>('/api/admin/export')
+  req<{ version: number }>('/api/admin/library/restore', 'POST', { version, baseVersion }, SLOW_MS)
+export const exportAll = () => req<unknown>('/api/admin/export', 'GET', undefined, SLOW_MS)
 export const isShrinkNeeded = (e: unknown) =>
   e instanceof ApiError && e.status === 409 && e.code === 'shrink_needs_confirm'
 

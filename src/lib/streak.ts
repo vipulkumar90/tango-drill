@@ -33,6 +33,8 @@ export const goalNeed = (goal: number, comeback: boolean) => (comeback ? Math.ce
 /** Deterministic walk from the first recorded day to `today`. Streak grows on done days; 1 freeze per
  *  7 consecutive done days (max 2 held); a finished day with the goal missed spends a freeze or breaks
  *  the streak. Limit: history is pruned to 400 days, so older streak length is not recoverable. */
+// shortcut: past days are judged by the CURRENT goal, so changing it re-scores history and today. A per-day goal
+// snapshot needs a new field in DayStat, the Worker's strict parseStats and mergeStats (> 30 lines); upgrade if it bites.
 export function streakInfo(blob: StatsBlob, today: DayKey): StreakInfo {
   const { goal, goalUnit } = blob.settings
   const frozen = new Set(blob.freezeUsed)

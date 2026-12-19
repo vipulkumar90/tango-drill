@@ -228,9 +228,9 @@ export function Drill({
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || !cur) return
       const el = e.target as HTMLElement
-      if (el.closest('textarea,input,select')) return
+      if (el.closest?.('textarea,input,select')) return
       // a focused button (e.g. Next) handles Enter/Space itself: avoid advancing twice
-      if (el.closest('button') && (e.key === 'Enter' || e.key === ' ')) return
+      if (el.closest?.('button') && (e.key === 'Enter' || e.key === ' ')) return
       const i = Number(e.key)
       if (!cur.picked && i >= 1 && i <= 4) {
         const o = cur.q.options[i - 1]

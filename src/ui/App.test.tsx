@@ -4,6 +4,7 @@ import { act } from 'react'
 import { App, Main, navFor } from './App'
 import { AdminOnly } from './Admin'
 import { Login } from './Login'
+import { ConfirmDialog } from './ConfirmDialog'
 import { ApiError } from '../lib/api'
 import { SAMPLE_DECK } from '../data/sample'
 
@@ -192,5 +193,55 @@ describe('auth UI', () => {
     await settle()
     expect(el.querySelector('.badge.offline')).toBeNull()
     expect(tabs().length).toBe(4)
+  })
+})
+
+describe('P9 review fixes', () => {
+  const admin = { id: 'a1', name: 'Boss', role: 'admin' }
+  it('upload my local deck appends to the server library and keeps the local copy until the server confirms', async () => {
+    const serverWords = SAMPLE_DECK.slice(0, 3)
+    const local = [SAMPLE_DECK[5]!, SAMPLE_DECK[6]!, SAMPLE_DECK[7]!, SAMPLE_DECK[8]!]
+    localStorage.setItem('td-deck', JSON.stringify(local))
+    let putBody: { words: { id: string }[] } | null = null
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url === '/api/me') return json(200, admin)
+        if (url.startsWith('/api/library')) return json(200, { version: 1, words: serverWords })
+        if (url === '/api/admin/library') {
+          putBody = JSON.parse(init!.body as string)
+          return json(500)
+        }
+        if (url === '/api/stats') return json(200, { v: 1, daily: {}, settings: null })
+        return json(200, { progress: {} })
+      }),
+    )
+    await mount(<App />)
+    const btn = () => el.querySelector<HTMLButtonElement>('.notice .btn.primary')!
+    await act(async () => btn().click())
+    await settle()
+    expect(putBody!.words.map((w) => w.id).sort()).toEqual(
+      [...serverWords, ...local].map((w) => w.id).sort(), // appended, nothing of the server copy dropped
+    )
+    expect(localStorage.getItem('td-deck')).not.toBeNull() // PUT failed: local copy kept
+  })
+
+  it('logout dialog: safe button focused, Escape stays, Log out anyway leaves', async () => {
+    const choose = vi.fn()
+    await mount(<ConfirmDialog title="T" body="B" stay="Stay" leave="Leave" onChoose={choose} />)
+    const [stay, leave] = [...el.querySelectorAll('button')]
+    document.body.append(el) // focus needs a connected node
+    await act(async () => stay!.focus())
+    expect(document.activeElement).toBe(stay)
+    await act(
+      async () =>
+        void el
+          .querySelector('.modal-back')!
+          .dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })),
+    )
+    expect(choose).toHaveBeenLastCalledWith(false)
+    await act(async () => leave!.click())
+    expect(choose).toHaveBeenLastCalledWith(true)
+    el.remove()
   })
 })

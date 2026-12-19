@@ -408,39 +408,33 @@ describe('stats PUT with hostile payloads', () => {
     expect(r2.json.daily[day()]).toEqual({ n: 5, c: 5, s: 90 })
     expect(Object.keys(r2.json.stamps)).toEqual(['N5/日本語の本/第1章'])
   })
-  it(
-    'REAL client blob: fractional active-seconds from recordAnswer accepted by the server? (BUG-7)',
-    async () => {
-      const u = users[3]!
-      const now = new Date(Date.now())
-      const b = recordAnswer(emptyBlob(), true, now, now.getTime() - 3700) // a 3.7 s thinking gap is normal
-      const s = Object.values(b.daily)[0]!.s
-      const r = await put(b, u)
-      console.log(
-        `[worker] BUG-7 check: client s=${s} (fractional) -> server answers ${r.status} ${r.json?.error ?? ''}`,
-      )
-      expect(r.status).toBe(200)
-    },
-  )
-  it(
-    'REAL client progress state with d/dl (honest mastery) accepted by the server? (BUG-8)',
-    async () => {
-      const u = users[4]!
-      const p: Progress = buildProgress(lib.slice(0, 5), {}, new Date().toISOString())
-      const id = lib[0]!.id
-      p[id] = applyAnswer(p[id]!, true, new Date().toISOString())
-      expect(p[id]!.d).toBe(1)
-      const r = await call('/api/progress', {
-        method: 'PUT',
-        cookie: u.cookie,
-        body: { progress: { [id]: p[id] } },
-      })
-      console.log(
-        `[worker] BUG-8 check: progress state with d/dl -> server answers ${r.status} ${r.json?.error ?? ''}`,
-      )
-      expect(r.status).toBe(200)
-    },
-  )
+  it('REAL client blob: fractional active-seconds from recordAnswer accepted by the server? (BUG-7)', async () => {
+    const u = users[3]!
+    const now = new Date(Date.now())
+    const b = recordAnswer(emptyBlob(), true, now, now.getTime() - 3700) // a 3.7 s thinking gap is normal
+    const s = Object.values(b.daily)[0]!.s
+    const r = await put(b, u)
+    console.log(
+      `[worker] BUG-7 check: client s=${s} (fractional) -> server answers ${r.status} ${r.json?.error ?? ''}`,
+    )
+    expect(r.status).toBe(200)
+  })
+  it('REAL client progress state with d/dl (honest mastery) accepted by the server? (BUG-8)', async () => {
+    const u = users[4]!
+    const p: Progress = buildProgress(lib.slice(0, 5), {}, new Date().toISOString())
+    const id = lib[0]!.id
+    p[id] = applyAnswer(p[id]!, true, new Date().toISOString())
+    expect(p[id]!.d).toBe(1)
+    const r = await call('/api/progress', {
+      method: 'PUT',
+      cookie: u.cookie,
+      body: { progress: { [id]: p[id] } },
+    })
+    console.log(
+      `[worker] BUG-8 check: progress state with d/dl -> server answers ${r.status} ${r.json?.error ?? ''}`,
+    )
+    expect(r.status).toBe(200)
+  })
   it('client and server mergeStats agree on 500 random blobs (parity)', () => {
     const r = mulberry32(3)
     const g = (): StatsBlob => {
@@ -759,17 +753,15 @@ describe('library admin ops', () => {
     expect((await saveLib([...big, { ...big[0]!, id: 'one-too-many' }])).status).toBe(400)
     const r3 = await saveLib(big.slice(0, 19_500), admin, { confirmShrink: true })
     const note = raw
-      .prepare(
-        'SELECT note, json IS NULL AS nul FROM library_snapshots ORDER BY version DESC LIMIT 1',
-      )
+      .prepare('SELECT note, parts AS nul FROM library_snapshots ORDER BY version DESC LIMIT 1')
       .get() as { note: string | null; nul: number }
     console.log(
-      `[worker] save over a 20k library -> ${r3.status}; latest snapshot note=${note.note} skipped=${note.nul}`,
+      `[worker] save over a 20k library -> ${r3.status}; latest snapshot note=${note.note} parts=${note.nul}`,
     )
     expect(r3.status).toBe(200)
     const sk = raw
       .prepare(
-        'SELECT version FROM library_snapshots WHERE json IS NULL ORDER BY version DESC LIMIT 1',
+        'SELECT version FROM library_snapshots WHERE json IS NULL AND parts = 0 ORDER BY version DESC LIMIT 1',
       )
       .get() as { version: number } | undefined
     if (sk) {

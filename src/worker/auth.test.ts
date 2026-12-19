@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import worker, { ipKey, type Env } from './index'
+import worker, { ipKey, LIMITS, type Env } from './index'
 import { checkPin } from './pin-policy'
 import { makeDb } from './testing'
 
@@ -615,7 +615,7 @@ describe('P9.0 library safety', () => {
     const t0 = changes(w.raw)
     const r = await put({ baseVersion: 1, words: many(300).slice(0, 200) })
     expect(r.status).toBe(409)
-    expect(r.json).toEqual({ error: 'shrink_needs_confirm', removed: 100, total: 300 })
+    expect(r.json).toEqual({ error: 'shrink_needs_confirm', removed: 100, updated: 0, total: 300 })
     expect(changes(w.raw) - t0).toBe(1) // only the blocked-audit row
     expect((await put({ baseVersion: 1, words: many(300).slice(0, 280) })).status).toBe(200) // 20 removed: allowed
     expect((await put({ baseVersion: 2, words: [] })).json.error).toBe('shrink_needs_confirm')
@@ -629,7 +629,8 @@ describe('P9.0 library safety', () => {
     expect(await hist()).toEqual([]) // first write had an empty library: nothing to keep
     for (let i = 1; i <= 40; i++) await put({ baseVersion: i, words: many(5 + i) })
     const h = await hist()
-    expect(h.length).toBe(30)
+    expect(h.length).toBe(31) // newest 30 + the start-of-day state (v1)
+    expect(h[h.length - 1].version).toBe(1)
     expect(h[0]).toMatchObject({ version: 40, wordCount: 44, actorName: 'Boss' })
     expect(Object.keys(h[0]).sort()).toEqual(['actorName', 'at', 'note', 'version', 'wordCount'])
     // old days: one survives per day, > 90 days old is gone
@@ -660,18 +661,82 @@ describe('P9.0 library safety', () => {
     const a = w.raw.prepare("SELECT target FROM audit WHERE action = 'library.restore'").get()
     expect(a).toEqual({ target: '+40 ~0 -0 v=3' })
   })
-  it('oversize snapshot is skipped with a note, the save still works', async () => {
+  it('a library over one row is stored in parts and restores', async () => {
     const { w, put } = await lib(5)
     w.raw.exec(`UPDATE words SET sentence = '${'あ'.repeat(600_000)}' WHERE id = 'k0|あ'`)
     expect((await put({ baseVersion: 1, words: many(6) })).status).toBe(200)
     const h = (await call(w.env, '/api/admin/library/history', { cookie: w.admin })).json
-    expect(h[0].note).toBe('snapshot skipped: too large')
-    const restore = await call(w.env, '/api/admin/library/restore', {
+    expect(h[0]).toMatchObject({ version: 1, wordCount: 5 })
+    expect(w.raw.prepare('SELECT parts FROM library_snapshots WHERE version = 1').get()).toEqual({
+      parts: 2,
+    })
+    const r = await call(w.env, '/api/admin/library/restore', {
       method: 'POST',
       cookie: w.admin,
       body: { version: 1, baseVersion: 2 },
     })
-    expect(restore.status).toBe(409)
+    expect(r.status).toBe(200)
+    const got = (await call(w.env, '/api/library', { cookie: w.user })).json
+    expect(got.words[0].sentence.length).toBe(600_000)
+    expect(
+      w.raw.prepare('SELECT COUNT(*) c FROM library_snapshot_parts WHERE version = 1').get(),
+    ).toEqual({ c: 2 })
+  })
+  it('no snapshot possible: save works, restore and confirmed shrink are refused, last good snapshot survives', async () => {
+    const { w, put } = await lib(60)
+    expect((await put({ baseVersion: 1, words: many(61) })).status).toBe(200) // snapshot v1 (good)
+    LIMITS.snapTotal = 500 // below the library size
+    try {
+      expect((await put({ baseVersion: 2, words: many(62) })).status).toBe(200) // small save: skipped, audited
+      expect(
+        w.raw
+          .prepare("SELECT COUNT(*) c FROM audit WHERE action = 'library.snapshot_skipped'")
+          .get(),
+      ).toEqual({ c: 1 })
+      const shrink = await put({ baseVersion: 3, words: many(10), confirmShrink: true })
+      expect(shrink.status).toBe(409)
+      expect(shrink.json.error).toBe('snapshot_unavailable_confirm')
+      const rs = await call(w.env, '/api/admin/library/restore', {
+        method: 'POST',
+        cookie: w.admin,
+        body: { version: 1, baseVersion: 3 },
+      })
+      expect(rs.json.error).toBe('snapshot_unavailable_confirm')
+      expect(w.raw.prepare('SELECT COUNT(*) c FROM words').get()).toEqual({ c: 62 })
+      for (let i = 3; i < 40; i++) await put({ baseVersion: i, words: many(62 + i) })
+    } finally {
+      LIMITS.snapTotal = 8_000_000
+    }
+    const h = (await call(w.env, '/api/admin/library/history', { cookie: w.admin })).json
+    expect(h.map((x: { version: number }) => x.version)).toContain(1) // start-of-day keep, never empty shells
+    expect(h.every((x: { wordCount: number }) => x.wordCount > 0)).toBe(true)
+  })
+  it('empty shells never crowd out good snapshots', async () => {
+    const { w, put } = await lib(5)
+    await put({ baseVersion: 1, words: many(6) }) // good v1
+    w.raw.exec(
+      "INSERT INTO library_snapshots (version, at, word_count) VALUES (900, '2026-12-20T00:00:00.000Z', 6)",
+    )
+    for (let i = 2; i < 40; i++) await put({ baseVersion: i, words: many(5 + i) })
+    expect(
+      w.raw.prepare('SELECT COUNT(*) c FROM library_snapshots WHERE json IS NULL').get(),
+    ).toEqual({ c: 0 })
+  })
+  it('audit index exists and the once-a-day check uses it', async () => {
+    const { w } = await lib(1)
+    expect(
+      w.raw
+        .prepare(
+          "SELECT 1 x FROM sqlite_master WHERE type='index' AND name='audit_actor_action_at'",
+        )
+        .get(),
+    ).toEqual({ x: 1 })
+    const plan = w.raw
+      .prepare(
+        "EXPLAIN QUERY PLAN SELECT 1 FROM audit WHERE action = 'progress.write' AND actor_id = 'x' AND at >= '2026' LIMIT 1",
+      )
+      .all() as { detail: string }[]
+    expect(plan.map((p) => p.detail).join()).toMatch(/audit_actor_action_at/)
   })
   it('export has everything but no hashes', async () => {
     const { w } = await lib(3)
