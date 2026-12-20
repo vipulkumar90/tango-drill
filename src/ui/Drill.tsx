@@ -266,6 +266,8 @@ export function Drill({
 
   const { q, st, picked, after } = cur
   const word = deck.find((w) => w.id === q.wordId)
+  // kana-only words never show furigana, so the "x of 3 to drop furigana" tracker would mean nothing
+  const hasKanji = !!word && /[\u4e00-\u9fff々]/.test(word.kanji)
   const pickedOpt = q.options.find((o) => o.key === picked)
   const right = pickedOpt?.correct
   const change = after
@@ -323,28 +325,30 @@ export function Drill({
           </h2>
           <FaceView f={q.prompt} />
           {change === 'off' && <Seal className="land" />}
-          <div className="streak">
-            <span
-              className="pips"
-              role="img"
-              aria-label={t('drill.streak', {
-                n: Math.min(shown.streak, FURIGANA_OFF_STREAK),
-                m: FURIGANA_OFF_STREAK,
-              })}
-            >
-              {Array.from({ length: FURIGANA_OFF_STREAK }, (_, i) => (
-                <i key={i} className={i < shown.streak ? 'pip on' : 'pip'} />
-              ))}
-            </span>
-            <span className="pip-label">
-              {shown.furigana
-                ? t('drill.toDrop', {
-                    n: Math.min(shown.streak, FURIGANA_OFF_STREAK),
-                    m: FURIGANA_OFF_STREAK,
-                  })
-                : t('drill.toReturn')}
-            </span>
-          </div>
+          {hasKanji && (
+            <div className="streak">
+              <span
+                className="pips"
+                role="img"
+                aria-label={t('drill.streak', {
+                  n: Math.min(shown.streak, FURIGANA_OFF_STREAK),
+                  m: FURIGANA_OFF_STREAK,
+                })}
+              >
+                {Array.from({ length: FURIGANA_OFF_STREAK }, (_, i) => (
+                  <i key={i} className={i < shown.streak ? 'pip on' : 'pip'} />
+                ))}
+              </span>
+              <span className="pip-label">
+                {shown.furigana
+                  ? t('drill.toDrop', {
+                      n: Math.min(shown.streak, FURIGANA_OFF_STREAK),
+                      m: FURIGANA_OFF_STREAK,
+                    })
+                  : t('drill.toReturn')}
+              </span>
+            </div>
+          )}
         </div>
 
         <div className="answers">
