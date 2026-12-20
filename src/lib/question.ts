@@ -2,7 +2,7 @@ import { englishDistractors, kanjiDistractors, readingDistractors } from './dist
 import { isKana, madeUpKana } from './distractors/madeup'
 import { LOOKALIKE } from './distractors/lookalike'
 import { lev, shuffle } from './distractors/util'
-import { isSameSense, lookalikeWords, neighbourMeanings, type Hit } from './similar'
+import { isSameSense, lookalikeWords, neighbourMeanings, similarKanji, type Hit } from './similar'
 import type { Face, Question, QuestionKind, Rng, Word } from './types'
 
 // what the learner sees as the option's identity: two options with the same kanji (B, C) look like one word
@@ -131,9 +131,27 @@ export function buildQuestion(
   const sig = sigOf(kind)
   const seen = new Set([sig(correct)])
   const picked: Face[] = []
-  for (const d of ds) {
-    if (picked.length < 3 && !seen.has(sig(d))) {
+  // kanji options: prefer wrong options that are related to the answer (share a kanji or hold a look-alike of one) and
+  // keep them varied (no foreign kanji reused), so three options sharing one kanji (姿勢 vs 高熱 / 熱気 / 熱い) cannot
+  // crowd out the answer's other look-alikes. Passes: related+varied, related, anything.
+  const answerKanji = new Set([...(correct.kanji ?? '')].filter((c) => /[\u4e00-\u9fff々]/.test(c)))
+  const foreign = (d: Face) =>
+    [...(d.kanji ?? '')].filter((c) => /[\u4e00-\u9fff々]/.test(c) && !answerKanji.has(c))
+  const related = (d: Face) =>
+    [...(d.kanji ?? '')].some(
+      (c) =>
+        answerKanji.has(c) ||
+        [...answerKanji].some((k) => LOOKALIKE.get(k)?.includes(c) || similarKanji(k).includes(c)),
+    )
+  const varied = kind === 'B' || kind === 'C'
+  const used = new Set<string>()
+  for (const pass of varied ? [1, 2, 3] : [3]) {
+    for (const d of ds) {
+      if (picked.length >= 3 || seen.has(sig(d))) continue
+      if (pass < 3 && !related(d)) continue
+      if (pass === 1 && foreign(d).some((c) => used.has(c))) continue
       seen.add(sig(d))
+      foreign(d).forEach((c) => used.add(c))
       picked.push(d)
     }
   }
