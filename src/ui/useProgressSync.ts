@@ -50,6 +50,19 @@ export function useProgressSync(progress: Progress, apply: (merged: Progress) =>
           saveSyncMark(markRef.current)
           setMark(markRef.current)
         }
+        // after a pull, entries the server already holds were never pushed, so the marker stayed behind and
+        // `unsynced` showed a false alarm forever: everything in `merged` is on the server here, so advance it
+        if (pull) {
+          const top = Object.values(merged).reduce(
+            (m, s) => (s.lastAt > m ? s.lastAt : m),
+            markRef.current,
+          )
+          if (top > markRef.current && top <= new Date().toISOString()) {
+            markRef.current = top
+            saveSyncMark(top)
+            setMark(top)
+          }
+        }
         setState('ok')
         return true
       } catch (e) {
