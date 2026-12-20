@@ -12,7 +12,8 @@
     "format": "prettier --write .",
     "test": "vitest run",
     "deploy": "npm run build && wrangler deploy",
-    "dev:worker": "wrangler dev"
+    "dev:worker": "wrangler dev",
+    "backup": "node scripts/backup.mjs"
   },
   "dependencies": {
     "react": "^19.3.1",

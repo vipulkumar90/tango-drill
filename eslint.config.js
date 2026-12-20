@@ -12,6 +12,7 @@ export default tseslint.config(
       'scripts/build-dict.mjs',
       'scripts/build-neighbours.mjs',
       'scripts/build-kanji-cards.mjs',
+      'scripts/backup.mjs',
       'scripts/neighbours-to-score.mjs',
     ],
     languageOptions: { globals: globals.node },
