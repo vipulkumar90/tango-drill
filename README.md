@@ -25,8 +25,8 @@ To build a deck from a book page, photograph it and send it to ChatGPT with the 
 
 - **New look**: calmer palette, Dela Gothic One for the prompt word and brand, Zen Kaku Gothic New for text, hanko-style seal. Fonts are small self-hosted subsets (about 400 KB for everything, loaded lazily with a system Japanese fallback for rare kanji).
 - **Safety**: library history with typed-confirmation restore, a confirm step before a shrinking upload, full JSON backup, and undo.
-- **Stats and goals**: your progress, streaks and daily goals.
-- **Kanji cards**: meanings and readings for JLPT kanji.
+- **Stats and goals**: a private Me tab with a daily goal (minutes or reviews, default 10), streak with earned freezes and a comeback bonus, XP and level, 7-day review forecast, weak spots and 15 achievements. Mastery is honest: a word's box rises only when it is due.
+- **Kanji cards**: built automatically from the kanji in your own decks (KANJIDIC2 data), in four mastery tiers: Seen, Learning, Known, Mastered. Finishing a chapter earns a stamp.
 - **Sound**: short soft effects for right, wrong, stamp, level-up and unlock, with a mute toggle (off-able, never autoplays).
 
 ## Level, Book and Chapter
@@ -48,7 +48,7 @@ There is no sign-up. The first admin is created once with a bootstrap token (see
 - **Offline**: the library and your progress are cached in the browser (`td-lib`, `td-progress-<id>`). If the server cannot be reached (network error, timeout after 6 s, server outage) and you signed in before, the app opens from the cache with an "Offline" badge and retries when the browser goes online or the tab is shown again. An expired or revoked session (401) always returns to the login screen. Drilling offline keeps working; progress syncs later.
 - **Logout** removes your local progress, queue, scope, the cached library and the cached session from the browser.
 
-Admins can download a JSON backup and restore from one (restore merges, 1 MB cap). API contract: `docs/P7-API.md`. Deployment, secrets and recovery: `docs/P7-DEPLOY.md`.
+Weekly D1 export via GitHub Actions and the `npm run backup` script: see `docs/BACKUP.md`. Admins can download a JSON backup and restore from one (restore merges, 1 MB cap). API contract: `docs/P7-API.md`. Deployment, secrets and recovery: `docs/P7-DEPLOY.md`.
 
 ## Data and credits
 
