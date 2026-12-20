@@ -187,10 +187,11 @@ export function Drill({
       return { cur: null, err: e instanceof Error ? e.message : String(e), queue }
     }
   })
-  const [stats, setStats] = useState<{ n: number; ok: number; hist: boolean[] }>({
+  const [stats, setStats] = useState<{ n: number; ok: number; hist: boolean[]; round: number }>({
     n: 0,
     ok: 0,
     hist: [],
+    round: 0,
   })
   const { cur, err, queue } = session
   const sum = useMemo(() => summary(deck, progress), [deck, progress])
@@ -210,7 +211,9 @@ export function Drill({
     setStats((s) => ({
       n: s.n + 1,
       ok: s.ok + (opt.correct ? 1 : 0),
-      hist: [...s.hist, opt.correct].slice(-RAIL),
+      // the rail is per round: the first answer of a new round starts it again
+      hist: [...(s.round === queue.round ? s.hist : []), opt.correct].slice(-RAIL),
+      round: queue.round,
     }))
     setSession({ cur: { ...cur, picked: key, after }, err: '', queue: nq })
   }
@@ -279,6 +282,7 @@ export function Drill({
     : null
   const shown = after ?? st
   const pct = stats.n ? Math.round((stats.ok / stats.n) * 100) : null
+  const railHist = stats.round === queue.round ? stats.hist : []
 
   return (
     <section className="drill" aria-labelledby="q-title">
@@ -291,13 +295,13 @@ export function Drill({
           title={t('drill.mastery', { a: sum.furiganaOff, b: sum.total })}
         >
           {Array.from({ length: RAIL }, (_, i) => {
-            const r = stats.hist[i]
+            const r = railHist[i]
             return <i key={i} className={r === undefined ? 'stop' : r ? 'stop ok' : 'stop bad'} />
           })}
         </span>
         {goal && (
           <span
-            className="goalmini"
+            className={`goalmini${goal.done ? ' done' : ''}`}
             role="img"
             aria-label={t('drill.goal', { a: goal.spent, b: goal.need })}
           >
@@ -313,7 +317,13 @@ export function Drill({
                 transform="rotate(-90 50 50)"
               />
             </svg>
-            {goal.done ? <Icon name="tick" size={16} /> : `${goal.spent}/${goal.need}`}
+            {goal.done ? (
+              <span className="gtick">
+                <Icon name="tick" size={12} />
+              </span>
+            ) : (
+              `${goal.spent}/${goal.need}`
+            )}
           </span>
         )}
       </div>

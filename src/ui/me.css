@@ -620,3 +620,15 @@ span.kcard {
 .sentence-btn {
   justify-self: start;
 }
+
+/* goal met: the tick sits inside the full ring instead of beside it */
+.goalmini.done {
+  position: relative;
+}
+.goalmini.done .gtick {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--shu-ink);
+}
