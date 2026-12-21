@@ -781,16 +781,40 @@ mark {
   border-block: 1px solid var(--line);
   padding-block: var(--s4);
 }
-.stats dt {
+.stat {
+  display: grid;
+  gap: 2px;
+  padding: var(--s2) var(--s3);
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 1.5px solid transparent;
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.stat[aria-pressed='true'] {
+  border-color: var(--ink);
+  background: var(--surface);
+}
+.stat-k {
   font-size: var(--t-sm);
   color: var(--muted);
 }
-.stats dd {
-  margin: 0;
+.stat-v {
   font-size: var(--t-xl);
   font-weight: 700;
   line-height: 1.2;
   font-variant-numeric: tabular-nums;
+}
+.wfilter {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--s3);
+  margin-top: var(--s4);
+}
+.wfilter input[type='search'] {
+  grid-column: 1 / -1;
 }
 .wordlist li {
   display: grid;
