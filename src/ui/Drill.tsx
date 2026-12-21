@@ -53,7 +53,7 @@ function draw(
   deck: Word[],
   progress: Progress,
   queue: Queue,
-  o: { newDone?: number; ahead?: boolean } = {},
+  o: { newDone?: number; ahead?: boolean; noCap?: boolean } = {},
 ): { cur: Cur | null; queue: Queue } {
   const { id, queue: nq } = nextWordId(queue, progress, rng, now(), o)
   if (!id) return { cur: null, queue: nq } // nothing due: the caller shows the caught-up panel
@@ -193,7 +193,7 @@ export function Drill({
     const queue = ephemeral ? emptyQueue() : loadQueue()
     try {
       if (!deck.length) return { cur: null, err: '', queue }
-      const d = draw(deck, progress, queue, { newDone, ahead })
+      const d = draw(deck, progress, queue, { newDone, ahead, noCap: ephemeral })
       // queue is persisted on answer only, so a reload mid-question redraws this word
       return { cur: d.cur, err: '', queue: d.queue }
     } catch (e) {
@@ -229,7 +229,7 @@ export function Drill({
   const next = (o: { queue?: Queue; ahead?: boolean } = {}) => {
     try {
       const q0 = o.queue ?? queue
-      const d = draw(deck, progress, q0, { newDone, ahead: o.ahead ?? ahead })
+      const d = draw(deck, progress, q0, { newDone, ahead: o.ahead ?? ahead, noCap: ephemeral })
       if (o.queue && !ephemeral) saveQueue(o.queue)
       setSession({ cur: d.cur, err: '', queue: d.queue })
     } catch (e) {

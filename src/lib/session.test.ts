@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   LEARN_AHEAD_MIN,
+  NEW_SOFT_MAX,
+  WORD_DAY_CAP,
   MIN_EASE,
   NEW_MORE,
   NEW_PER_DAY,
@@ -18,6 +20,7 @@ import {
   nextWordId,
   queueCounts,
   summary,
+  usedToday as usedTodayOf,
 } from './session'
 import { dayKey } from './streak'
 import type { Word, WordState } from './types'
@@ -272,6 +275,37 @@ describe('queue', () => {
     }
     expect(new Set(seen).size).toBe(3)
     expect(nextWordId(q, p, seeded(), mins(30, NOW)).id).toBe('') // without `ahead`: nothing
+  })
+  it('a word that keeps coming up is capped per day; new words take its place beyond the daily limit, then it returns tomorrow', () => {
+    const deck = Array.from({ length: 80 }, (_, i) => mk(i))
+    const stuck = deck[0]!.id
+    let p = buildProgress(deck, {}, NOW)
+    let q = emptyQueue()
+    let now = NOW
+    const per = new Map<string, number>()
+    for (let n = 0; n < 600; n++) {
+      const r = nextWordId(q, p, seeded(n + 1), now)
+      q = r.queue
+      if (!r.id) break
+      per.set(r.id, (per.get(r.id) ?? 0) + 1)
+      p = { ...p, [r.id]: applyAnswer(p[r.id]!, r.id !== stuck, now) } // the learner never gets one word right
+      now = mins(1 / 3, now)
+    }
+    expect(per.get(stuck)).toBe(WORD_DAY_CAP)
+    expect(Math.max(...per.values())).toBeLessThanOrEqual(WORD_DAY_CAP)
+    const fresh = newToday(p, dayKey(NOW))
+    expect(fresh).toBeGreaterThan(NEW_PER_DAY) // the stuck word is resting: new words kept coming
+    expect(fresh).toBeLessThanOrEqual(NEW_SOFT_MAX)
+    expect(queueCounts(p, q, now).learning + queueCounts(p, q, now).review).toBe(0)
+    // tomorrow it is due again and served
+    const r = nextWordId(q, p, seeded(9), at(1))
+    expect(per.has(r.id)).toBe(true)
+    expect(usedTodayOf(p[stuck]!, dayKey(at(1)))).toBe(0)
+  })
+  it('without a capped word the daily new-word limit is not extended', () => {
+    const deck = Array.from({ length: 80 }, (_, i) => mk(i))
+    const d = stepThrough(buildProgress(deck, {}, NOW))
+    expect(newToday(d.p, dayKey(NOW))).toBe(NEW_PER_DAY)
   })
   it('queue is plain JSON', () => {
     const q = moreNew(

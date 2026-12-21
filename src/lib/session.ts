@@ -15,6 +15,10 @@ export const LAPSE_EASE = -0.2
 export const LAPSE_KEEP = 0.3 // Anki's default is 0 (back to 1 day); a mis-tapped option is cheaper in a quiz, so keep 30%
 export const MAX_IVL = 365
 export const NEW_PER_DAY = 20
+/** A word may come up this many times in one study day; after that it rests until tomorrow and new words take its place. */
+export const WORD_DAY_CAP = 6
+/** When words are resting because of the cap, new words keep coming past the daily limit, up to this many a day. */
+export const NEW_SOFT_MAX = 40
 export const NEW_MORE = 10 // "learn more new words" at the end of the day's queue
 export const LEARN_AHEAD_MIN = 20
 /** Old Leitner intervals; only used to migrate states saved before the Anki-style scheduler. */
@@ -32,6 +36,8 @@ export const ivlOf = (s: WordState): number =>
   s.ivl ?? (s.seen > 0 && s.step === undefined ? BOX_DAYS[s.box - 1]! : 0)
 export const easeOf = (s: WordState) => s.ease ?? START_EASE
 const inSteps = (s: WordState) => s.step !== undefined
+/** Answers given to this word on study day `day`. */
+export const usedToday = (s: WordState, day: string) => (s.ad === day ? (s.an ?? 0) : 0)
 
 /** 04:00 local of the day that is `add` days after today's study day: a review is due from then on, whatever the hour. */
 export function dayStart(now: string, add = 0): string {
@@ -74,7 +80,14 @@ function nextInterval(ivl: number, late: number, ease: number, rng?: Rng): numbe
 export function applyAnswer(s: WordState, correct: boolean, now: string, rng?: Rng): WordState {
   const day = dayKey(now)
   const ivl = ivlOf(s)
-  const base = { ...s, seen: s.seen + 1, lastAt: now, ...(s.seen === 0 && { fs: day }) }
+  const base = {
+    ...s,
+    seen: s.seen + 1,
+    lastAt: now,
+    ad: day,
+    an: usedToday(s, day) + 1,
+    ...(s.seen === 0 && { fs: day }),
+  }
   if (correct) {
     const streak = s.streak + 1
     const common = {
@@ -198,8 +211,10 @@ export function queueCounts(
   let fresh = 0,
     learning = 0,
     review = 0
+  const day = dayKey(now)
   for (const s of Object.values(p)) {
     if (s.seen === 0) fresh++
+    else if (usedToday(s, day) >= WORD_DAY_CAP) continue
     else if (inSteps(s)) learning += s.dueAt <= ahead ? 1 : 0
     else if (s.dueAt <= now) review++
   }
@@ -216,11 +231,12 @@ export function nextWordId(
   p: Progress,
   rng: Rng,
   now: string = new Date().toISOString(),
-  o: { newDone?: number; ahead?: boolean } = {},
+  o: { newDone?: number; ahead?: boolean; noCap?: boolean } = {},
 ): { id: string; queue: Queue } {
   const day = dayKey(now)
   const ids = Object.keys(p)
   const ok = (id: string) => id !== q.last
+  const room = (id: string) => o.noCap || usedToday(p[id]!, day) < WORD_DAY_CAP
   const pick = (list: string[]) => {
     const one = list.filter(ok)
     return (one.length ? one : list)[0]
@@ -233,16 +249,18 @@ export function nextWordId(
     p[a]!.dueAt < p[b]!.dueAt ? -1 : p[a]!.dueAt > p[b]!.dueAt ? 1 : 0
 
   const learn = ids
-    .filter((id) => p[id]!.seen > 0 && inSteps(p[id]!) && p[id]!.dueAt <= now)
+    .filter((id) => p[id]!.seen > 0 && inSteps(p[id]!) && p[id]!.dueAt <= now && room(id))
     .sort(byDue)
   const l = pick(learn)
   if (l) return out(l)
 
   const review = ids
-    .filter((id) => p[id]!.seen > 0 && !inSteps(p[id]!) && p[id]!.dueAt <= now)
+    .filter((id) => p[id]!.seen > 0 && !inSteps(p[id]!) && p[id]!.dueAt <= now && room(id))
     .sort(byDue)
+  const resting = ids.some((id) => isDue(p[id]!, now) && !room(id))
   const fresh = ids.filter((id) => p[id]!.seen === 0)
-  const left = Math.max(0, NEW_PER_DAY + extraFor(q, day) - (o.newDone ?? newToday(p, day)))
+  const limit = Math.max(NEW_PER_DAY + extraFor(q, day), resting ? NEW_SOFT_MAX : 0)
+  const left = Math.max(0, limit - (o.newDone ?? newToday(p, day)))
   const newN = Math.min(fresh.length, left)
   if (review.length + newN) {
     const useNew = newN > 0 && (review.length === 0 || rng() < newN / (newN + review.length))
@@ -252,7 +270,11 @@ export function nextWordId(
 
   const soon = ids
     .filter(
-      (id) => p[id]!.seen > 0 && inSteps(p[id]!) && p[id]!.dueAt <= inMin(now, LEARN_AHEAD_MIN),
+      (id) =>
+        p[id]!.seen > 0 &&
+        inSteps(p[id]!) &&
+        p[id]!.dueAt <= inMin(now, LEARN_AHEAD_MIN) &&
+        room(id),
     )
     .sort(byDue)
   const s = pick(soon)
@@ -261,7 +283,7 @@ export function nextWordId(
   if (o.ahead) {
     // least recently answered first, so a small set cycles through every word instead of bouncing between two
     const next = ids
-      .filter((id) => p[id]!.seen > 0 && p[id]!.dueAt > now)
+      .filter((id) => p[id]!.seen > 0 && p[id]!.dueAt > now && room(id))
       .sort((a, b) => (p[a]!.lastAt < p[b]!.lastAt ? -1 : p[a]!.lastAt > p[b]!.lastAt ? 1 : 0))
     const a = pick(next)
     if (a) return out(a)

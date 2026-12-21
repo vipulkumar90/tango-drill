@@ -59,6 +59,8 @@ export interface WordState {
   ivl?: number // review interval in days (0 while still in the learning steps); missing on old data: derived from box
   ease?: number // interval multiplier, 2.5 at the start, -0.2 on a lapse, never below 1.3
   step?: number // index in the learning / relearning steps; missing = a normal review
+  ad?: string // study day of the latest answer, with `an` = answers given on that day (per-word daily cap)
+  an?: number
   fs?: string // day key the word was first answered (counts toward the daily new-word limit)
 }
 export type Progress = Record<string, WordState>
