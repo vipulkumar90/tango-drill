@@ -514,6 +514,7 @@ export function Main({
             onChange={commit}
             onStart={() => setScreen('drill')}
             readOnly={role !== 'admin'}
+            libBar={statsBlob.settings.libBar}
           />
         )}
         {shown === 'words' && <Words deck={deck} progress={progress} onReset={reset} />}

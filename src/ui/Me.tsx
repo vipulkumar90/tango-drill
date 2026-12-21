@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { loadKanjiTable, TIERS, type Card, type KanjiTable } from '../lib/cards'
+import {
+  freqStep,
+  FREQ_STEPS,
+  loadKanjiTable,
+  TIERS,
+  type Card,
+  type KanjiTable,
+} from '../lib/cards'
 import { buildMe } from '../lib/me'
 import { withSettings } from '../lib/settings'
 import type { Settings, StatsBlob } from '../lib/stats-types'
@@ -108,7 +115,45 @@ function Seg<V extends string>({
   )
 }
 
-function KanjiSheet({ card, words, onClose }: { card: Card; words: Word[]; onClose: () => void }) {
+type FreqMode = Settings['kanjiFreq']
+/** Seen-count under a card: number, five dots or a ring. 'heat' tints the card instead (see data-f). */
+function Freq({ n, mode }: { n: number; mode: FreqMode }) {
+  const f = freqStep(n)
+  if (mode === 'dots')
+    return (
+      <span className="pips" aria-hidden="true">
+        {FREQ_STEPS.map((m) => (
+          <i key={m} className={n >= m ? 'on' : ''} />
+        ))}
+      </span>
+    )
+  if (mode === 'ring')
+    return (
+      <span
+        className="freq-ring"
+        style={{ '--f': f / FREQ_STEPS.length } as React.CSSProperties}
+        aria-hidden="true"
+      />
+    )
+  if (mode === 'heat') return null
+  return (
+    <b className="kcount" aria-hidden="true">
+      {n}×
+    </b>
+  )
+}
+
+function KanjiSheet({
+  card,
+  words,
+  mode,
+  onClose,
+}: {
+  card: Card
+  words: Word[]
+  mode: FreqMode
+  onClose: () => void
+}) {
   const t = useT()
   return (
     <div className="sheet-wrap" onClick={onClose}>
@@ -132,6 +177,7 @@ function KanjiSheet({ card, words, onClose }: { card: Card; words: Word[]; onClo
           {card.seen > 0 &&
             ` · ${t('me.accuracy', { p: Math.round((100 * card.correct) / card.seen) })}`}
         </p>
+        {mode !== 'count' && mode !== 'heat' && <Freq n={card.seen} mode={mode} />}
         <div className="seen-bar" aria-hidden="true">
           <span style={{ width: `${card.seen ? (100 * card.correct) / card.seen : 0}%` }} />
         </div>
@@ -410,6 +456,7 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
                   ) : (
                     <button
                       className={`kcard tier-${c.tier}`}
+                      data-f={blob.settings.kanjiFreq === 'heat' ? freqStep(c.seen) : undefined}
                       aria-label={`${c.kanji}, ${t(`me.tier.${c.tier}` as Key)}, ${t('me.seenTimes', { n: c.seen })}`}
                       onClick={() => openCard(c)}
                     >
@@ -421,11 +468,7 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
                       </span>
                     </button>
                   )}
-                  {c.tier !== 'new' && (
-                    <b className="kcount" aria-hidden="true">
-                      {c.seen}×
-                    </b>
-                  )}
+                  {c.tier !== 'new' && <Freq n={c.seen} mode={blob.settings.kanjiFreq} />}
                 </li>
               ))}
             </ul>
@@ -529,6 +572,26 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
             ]}
             onChange={(v) => set({ sound: v === 'on' })}
           />
+          <Seg
+            legend={t('me.libBar')}
+            value={blob.settings.libBar}
+            options={[
+              ['stacked', t('me.barStacked')],
+              ['two', t('me.barTwo')],
+            ]}
+            onChange={(libBar) => set({ libBar })}
+          />
+          <Seg
+            legend={t('me.kanjiFreq')}
+            value={blob.settings.kanjiFreq}
+            options={[
+              ['count', t('me.freqCount')],
+              ['dots', t('me.freqDots')],
+              ['heat', t('me.freqHeat')],
+              ['ring', t('me.freqRing')],
+            ]}
+            onChange={(kanjiFreq) => set({ kanjiFreq })}
+          />
         </div>
         {onChangePin && (
           <div className="row">
@@ -543,6 +606,7 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
         <KanjiSheet
           card={open}
           words={open.words.flatMap((id) => byId.get(id) ?? [])}
+          mode={blob.settings.kanjiFreq}
           onClose={closeCard}
         />
       )}

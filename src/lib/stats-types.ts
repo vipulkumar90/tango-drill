@@ -11,6 +11,8 @@ export interface Settings {
   goal: number
   sentence: 'show' | 'tap'
   sound: boolean
+  libBar: 'stacked' | 'two' // chapter progress bar style
+  kanjiFreq: 'count' | 'dots' | 'heat' | 'ring' // how often a kanji was seen
   updatedAt: number // newer wins on merge
 }
 export interface StatsBlob {
@@ -26,6 +28,8 @@ export const DEFAULT_SETTINGS: Settings = {
   goal: 10,
   sentence: 'tap',
   sound: true,
+  libBar: 'stacked',
+  kanjiFreq: 'count',
   updatedAt: 0,
 }
 export const emptyBlob = (): StatsBlob => ({

@@ -12,6 +12,8 @@ export interface Settings {
   goal: number
   sentence: 'show' | 'tap'
   sound: boolean
+  libBar?: 'stacked' | 'two' // optional: older clients omit them
+  kanjiFreq?: 'count' | 'dots' | 'heat' | 'ring'
   updatedAt: number
 }
 export interface StatsBlob {
@@ -89,7 +91,14 @@ export function parseStats(v: unknown, now = Date.now()): StatsBlob | null {
   }
   const s = v.settings
   if (s !== null) {
-    if (!isObj(s) || !sameKeys(s, ['goalUnit', 'goal', 'sentence', 'sound', 'updatedAt']))
+    const base = ['goalUnit', 'goal', 'sentence', 'sound', 'updatedAt']
+    if (!isObj(s) || !(sameKeys(s, base) || sameKeys(s, [...base, 'libBar', 'kanjiFreq'])))
+      return null
+    if (
+      'libBar' in s &&
+      ((s.libBar !== 'stacked' && s.libBar !== 'two') ||
+        !['count', 'dots', 'heat', 'ring'].includes(s.kanjiFreq as string))
+    )
       return null
     if (
       (s.goalUnit !== 'min' && s.goalUnit !== 'reviews') ||
@@ -104,6 +113,10 @@ export function parseStats(v: unknown, now = Date.now()): StatsBlob | null {
       goal: s.goal,
       sentence: s.sentence,
       sound: s.sound,
+      ...('libBar' in s && {
+        libBar: s.libBar as 'stacked' | 'two',
+        kanjiFreq: s.kanjiFreq as Settings['kanjiFreq'],
+      }),
       updatedAt: Math.min(s.updatedAt, now), // a clock set forward must not pin settings forever
     }
   }

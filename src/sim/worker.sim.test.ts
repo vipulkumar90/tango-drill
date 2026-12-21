@@ -449,6 +449,8 @@ describe('stats PUT with hostile payloads', () => {
       }
       if (r() < 0.5)
         b.settings = {
+          libBar: 'two',
+          kanjiFreq: 'heat',
           goalUnit: 'min',
           goal: 1 + Math.floor(r() * 9),
           sentence: 'show',

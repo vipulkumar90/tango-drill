@@ -44,10 +44,45 @@
   background: var(--line);
   overflow: hidden;
 }
+/* two segments in one bar: furigana off (solid) then started (lighter) */
+.lib-bar {
+  display: flex;
+}
 .lib-bar i {
   display: block;
   height: 100%;
   background: var(--ok);
+}
+.lib-bar i.started,
+.lib-key i.started {
+  background: color-mix(in srgb, var(--ok) 38%, var(--line));
+}
+.lib-bar2 {
+  flex-direction: column;
+  gap: 2px;
+  height: auto;
+  background: none;
+  border-radius: 0;
+}
+.lib-bar2 > span {
+  display: block;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--line);
+  overflow: hidden;
+}
+.lib-key i {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 2px;
+  border-radius: 3px;
+  background: var(--ok);
+  vertical-align: baseline;
+}
+.lib-key i + i,
+.lib-key i.started ~ i {
+  margin-left: 10px;
 }
 .lib-edit[open] {
   flex-basis: 100%;

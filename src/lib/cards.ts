@@ -16,6 +16,9 @@ export interface Card {
   correct: number
   art: number // seed for the procedural ink-wash border (hash of the codepoint)
 }
+/** Log steps for how often a kanji was seen: a heavy kanji must not wash out the rest. */
+export const FREQ_STEPS = [1, 3, 6, 12, 25]
+export const freqStep = (n: number) => FREQ_STEPS.filter((m) => n >= m).length // 0..5
 export const TIERS: Tier[] = ['new', 'seen', 'learning', 'known', 'mastered']
 const KANJI = /[\u4e00-\u9fff々]/g
 

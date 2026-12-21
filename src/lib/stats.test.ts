@@ -195,6 +195,8 @@ describe('prune / normalize / settings', () => {
       goal: 1,
       sentence: 'show',
       sound: true,
+      libBar: 'stacked',
+      kanjiFreq: 'count',
       updatedAt: 123,
     })
   })

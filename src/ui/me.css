@@ -654,3 +654,53 @@ span.kcard {
   height: 100%;
   background: var(--accent);
 }
+
+/* kanji seen-count modes: dots, ring, shade */
+.pips {
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+  margin-top: 6px;
+}
+.pips i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--line);
+}
+.pips i.on {
+  background: var(--accent);
+}
+.freq-ring {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: 4px auto 0;
+  border-radius: 50%;
+  background: conic-gradient(var(--accent) calc(var(--f) * 360deg), var(--line) 0);
+  -webkit-mask: radial-gradient(circle, transparent 4px, #000 5px);
+  mask: radial-gradient(circle, transparent 4px, #000 5px);
+}
+.sheet .pips,
+.sheet .freq-ring {
+  margin: 8px 0;
+  justify-content: flex-start;
+}
+.kcard[data-f] path {
+  fill: color-mix(in srgb, var(--accent) calc(var(--heat, 0) * 1%), var(--surface));
+}
+.kcard[data-f='1'] {
+  --heat: 8;
+}
+.kcard[data-f='2'] {
+  --heat: 16;
+}
+.kcard[data-f='3'] {
+  --heat: 26;
+}
+.kcard[data-f='4'] {
+  --heat: 36;
+}
+.kcard[data-f='5'] {
+  --heat: 46;
+}

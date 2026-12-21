@@ -171,6 +171,7 @@ const isObj = (v: unknown): v is Record<string, unknown> =>
 const DAY_RX = /^\d{4}-\d{2}-\d{2}$/
 const clamp = (v: unknown, lo: number, hi: number, d: number) =>
   typeof v === 'number' && Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : d
+const KANJI_FREQ = ['count', 'dots', 'heat', 'ring']
 export const cleanSettings = (
   v: unknown,
   base: Settings = DEFAULT_SETTINGS,
@@ -182,6 +183,10 @@ export const cleanSettings = (
     goal: Math.round(clamp(o.goal, 1, 240, base.goal)),
     sentence: o.sentence === 'show' || o.sentence === 'tap' ? o.sentence : base.sentence,
     sound: typeof o.sound === 'boolean' ? o.sound : base.sound,
+    libBar: o.libBar === 'stacked' || o.libBar === 'two' ? o.libBar : base.libBar,
+    kanjiFreq: KANJI_FREQ.includes(o.kanjiFreq as never)
+      ? (o.kanjiFreq as Settings['kanjiFreq'])
+      : base.kanjiFreq,
     updatedAt: Math.floor(clamp(o.updatedAt, 0, now, 0)),
   }
 }

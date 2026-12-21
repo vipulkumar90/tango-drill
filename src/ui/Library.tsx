@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { Progress, Word } from '../lib/types'
+import type { Settings } from '../lib/stats-types'
+import { summary } from '../lib/session'
 import {
   allTags,
   arrow,
@@ -13,7 +15,7 @@ import {
   deleteNode,
   INBOX,
   inScope,
-  mastery,
+  pathOf,
   moveTooDeep,
   movePath,
   setTags,
@@ -34,6 +36,7 @@ interface Props {
   onStart: () => void
   /** Normal users: tick and drill only; no create, rename, move, delete or tag editing. */
   readOnly?: boolean
+  libBar?: Settings['libBar']
 }
 
 const stamp = () => new Date().toISOString()
@@ -129,6 +132,37 @@ function EditPanel({
   )
 }
 
+/** Share of a node's words that are started and that have furigana off. */
+function ProgressBar(p: {
+  deck: Word[]
+  progress: Progress
+  path: string
+  style: Settings['libBar']
+  t: TFn
+}) {
+  const ws = p.deck.filter((w) => within(pathOf(w), p.path))
+  const s = summary(ws, p.progress)
+  const pc = (n: number) => (ws.length ? Math.round((100 * n) / ws.length) : 0)
+  const off = pc(s.furiganaOff)
+  const started = pc(s.learning + s.furiganaOff)
+  const label = p.t('lib.barLabel', { s: started, p: off })
+  return p.style === 'two' ? (
+    <span className="lib-bar lib-bar2" role="img" aria-label={label} title={label}>
+      <span>
+        <i className="started" style={{ width: started + '%' }} />
+      </span>
+      <span>
+        <i style={{ width: off + '%' }} />
+      </span>
+    </span>
+  ) : (
+    <span className="lib-bar" role="img" aria-label={label} title={label}>
+      <i style={{ width: off + '%' }} />
+      <i className="started" style={{ width: Math.max(0, started - off) + '%' }} />
+    </span>
+  )
+}
+
 function NodeRow(props: {
   n: Node
   deck: Word[]
@@ -137,12 +171,12 @@ function NodeRow(props: {
   toggle?: (k: string) => void
   onChange: (w: Word[]) => void
   readOnly?: boolean
+  bar?: Settings['libBar']
   t: TFn
 }) {
-  const { n, deck, progress, scope, toggle, onChange, readOnly, t } = props
+  const { n, deck, progress, scope, toggle, onChange, readOnly, bar = 'stacked', t } = props
   const covered =
     !!toggle && scope.some((s) => !s.startsWith('#') && s !== n.path && within(n.path, s))
-  const pct = Math.round(mastery(deck, progress, n.path) * 100)
   return (
     <li>
       <div className="lib-row">
@@ -160,14 +194,7 @@ function NodeRow(props: {
           <span className="lib-pick lib-static">{n.path === INBOX ? t('lib.inbox') : n.name}</span>
         )}
         <span className="muted small">{t('lib.words', { n: n.total })}</span>
-        <span
-          className="lib-bar"
-          role="img"
-          aria-label={t('lib.furiOff', { p: pct })}
-          title={t('lib.furiOff', { p: pct })}
-        >
-          <i style={{ width: pct + '%' }} />
-        </span>
+        <ProgressBar deck={deck} progress={progress} path={n.path} style={bar} t={t} />
         {!readOnly && n.total > 0 && (
           <details className="lib-edit">
             <summary>{t('lib.edit')}</summary>
@@ -195,6 +222,7 @@ export function DeckTree(p: {
   onChange: (w: Word[]) => void
   readOnly?: boolean
   levels?: boolean
+  bar?: Settings['libBar']
 }) {
   const t = useT()
   const tree = useMemo(() => buildTree(p.deck, p.levels), [p.deck, p.levels])
@@ -210,6 +238,7 @@ export function DeckTree(p: {
           toggle={p.toggle}
           onChange={p.onChange}
           readOnly={p.readOnly}
+          bar={p.bar}
           t={t}
         />
       ))}
@@ -217,7 +246,16 @@ export function DeckTree(p: {
   )
 }
 
-export function Library({ deck, progress, scope, onScope, onChange, onStart, readOnly }: Props) {
+export function Library({
+  deck,
+  progress,
+  scope,
+  onScope,
+  onChange,
+  onStart,
+  readOnly,
+  libBar,
+}: Props) {
   const t = useT()
   const tags = useMemo(() => allTags(deck), [deck])
   const ticked = useMemo(() => topScope(scope).length, [scope])
@@ -249,6 +287,9 @@ export function Library({ deck, progress, scope, onScope, onChange, onStart, rea
           ))}
         </div>
       )}
+      <p className="lib-key muted small">
+        <i className="started" /> {t('lib.keyStarted')} <i /> {t('lib.keyOff')}
+      </p>
       <DeckTree
         deck={deck}
         progress={progress}
@@ -256,6 +297,7 @@ export function Library({ deck, progress, scope, onScope, onChange, onStart, rea
         toggle={toggle}
         onChange={onChange}
         readOnly={readOnly}
+        bar={libBar}
         levels
       />
       <p role="status" className="verdict">

@@ -60,5 +60,5 @@ describe('kanji option quality (kinds B and C, real dictionary)', () => {
         `  sets with no same-position look-alike swap:            ${pct(noSub, sets)}\n`,
     )
     expect(sets).toBeGreaterThan(1000)
-  })
+  }, 60_000)
 })

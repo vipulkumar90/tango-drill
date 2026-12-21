@@ -374,6 +374,8 @@ const gen = (r: () => number): StatsBlob => {
   b.freezeUsed = [...new Set(days.filter(() => r() < 0.3))].sort()
   if (r() < 0.7)
     b.settings = {
+      libBar: 'stacked',
+      kanjiFreq: 'count',
       goalUnit: r() < 0.5 ? 'min' : 'reviews',
       goal: 1 + Math.floor(r() * 30),
       sentence: r() < 0.5 ? 'show' : 'tap',
