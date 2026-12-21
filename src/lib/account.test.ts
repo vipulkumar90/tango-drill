@@ -27,7 +27,7 @@ describe('per-user storage', () => {
   it('logout clears that user caches and the library, leaves others', () => {
     initUser(user)
     saveProgress(prog())
-    saveQueue({ order: ['x'], round: 1, unlocked: 1 })
+    saveQueue({ last: 'x' })
     saveLib({ version: 1, words: [w] })
     localStorage.setItem('td-progress-u2', '{}')
     localStorage.setItem('td-session', '{}')

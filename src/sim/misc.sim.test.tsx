@@ -156,7 +156,8 @@ describe('double submit / spam', () => {
       s = applyAnswer(s, true, new Date(t).toISOString())
       blob = recordAnswer(blob, true, t, i ? t - 1000 : undefined)
     }
-    expect(s.box).toBe(2) // only the first (new) answer raised the box
+    // the two learning steps moved the word to a 1-day interval; the other 998 answers were early and changed nothing
+    expect(s).toMatchObject({ ivl: 1, box: 1 })
     expect(s.d).toBe(1)
     const me = buildMe([w], { [w.id]: s }, blob, new Date(base + 2e6))
     console.log(

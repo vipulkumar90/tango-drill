@@ -31,6 +31,6 @@ describe('i18n', () => {
     expect(translate('en', 'insight.tomorrow', { n: 1 })).toMatch(/1 review due/)
   })
   it('fills placeholders', () => {
-    expect(translate('en', 'drill.round', { n: 3 })).toBe('Round 3')
+    expect(translate('en', 'drill.counts', { n: 3, l: 1, d: 2 })).toBe('New 3 · Learning 1 · Due 2')
   })
 })

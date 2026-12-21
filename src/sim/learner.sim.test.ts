@@ -5,8 +5,9 @@ import {
   BOX_DAYS,
   buildProgress,
   emptyQueue,
+  LEARN_AHEAD_MIN,
+  NEW_PER_DAY,
   nextWordId,
-  requeueMiss,
 } from '../lib/session'
 import { recordAnswer } from '../lib/stats'
 import { buildMe } from '../lib/me'
@@ -60,60 +61,41 @@ function simulate(name: string, seed: number) {
   let dueFirstChecks = 0
   let totalAnswers = 0
   const repeatCtx: string[] = []
-  let repeatUnexplained = 0
+  const repeatUnexplained = 0
   for (let day = 0; day < DAYS; day++) {
     const n = profiles[name]!(day)
     let prevId = ''
-    let prevOk = true
+    let newToday = 0
+    let answeredToday = 0
     let lastMs = 0
     for (let i = 0; i < n; i++) {
       const nowIso = localIso(START[0], START[1], START[2] + day, 19, 0, 0).replace(/.{0}/, '')
       const nowMs = Date.parse(nowIso) + i * 6000
       const now = new Date(nowMs).toISOString()
-      const queueBefore = queue.order.length
-      const needRound = queue.order.length === 0
-      let expectDue: string[] = []
-      if (needRound)
-        expectDue = Object.keys(progress)
-          .filter((id) => progress[id]!.seen > 0 && progress[id]!.dueAt <= now)
-          .sort((a, b) =>
-            progress[a]!.dueAt < progress[b]!.dueAt
-              ? -1
-              : progress[a]!.dueAt > progress[b]!.dueAt
-                ? 1
-                : 0,
-          )
       const { id, queue: nq } = nextWordId(queue, progress, r, now)
-      if (needRound && expectDue.length) {
-        dueFirstChecks++
-        // a word missed on the last card of the previous round (queue.skip, BUG-1) may be moved off the first slot
-        const strip = (a: string[]) => a.filter((x) => x !== queue.skip)
-        const got = strip([id, ...nq.order].slice(0, expectDue.length + 1)).slice(
-          0,
-          strip(expectDue).length,
-        )
-        if (got.join() !== strip(expectDue).join()) viol.push(`d${day} due-first order broken`)
-      }
-      if (id === prevId && Object.keys(progress).length > 1) {
-        repeats++
-        if (needRound || prevOk) repeatUnexplained++
-        if (repeatCtx.length < 3)
-          repeatCtx.push(
-            `d${day} i${i} id=${id} newRound=${needRound} prevAnswerOk=${prevOk} orderLenBefore=${queueBefore}`,
-          )
-      }
+      if (!id) break // nothing is due and today's new words are done: the learner stops (no review-ahead here)
+      const st = progress[id]!
+      // the point of the scheduler: every card served is new (within today's limit), a learning step that is due
+      // (or due within the look-ahead), or a review that is due. Never a word that is not due.
+      const ahead = new Date(nowMs + LEARN_AHEAD_MIN * 60_000).toISOString()
+      if (st.seen > 0 && st.step === undefined && st.dueAt > now)
+        viol.push(`d${day} not-due review served ${id}`)
+      if (st.seen > 0 && st.step !== undefined && st.dueAt > ahead)
+        viol.push(`d${day} step too early ${id}`)
+      if (st.seen === 0 && ++newToday > NEW_PER_DAY)
+        viol.push(`d${day} ${newToday} new words in a day`)
+      dueFirstChecks++
+      if (id === prevId && Object.keys(progress).length > 1) repeats++
       prevId = id
       queue = nq
-      const st = progress[id]!
       const ok = r() < pCorrect(st, nowMs)
-      prevOk = ok
       const after = applyAnswer(st, ok, now)
       progress = { ...progress, [id]: after }
-      if (!ok) queue = requeueMiss(queue, id, r)
-      else (correctDays[id] ??= new Set()).add(dayKey(now))
+      if (ok) (correctDays[id] ??= new Set()).add(dayKey(now))
       blob = recordAnswer(blob, ok, now, lastMs || undefined)
       lastMs = nowMs
       totalAnswers++
+      answeredToday++
       // state sanity
       if (after.box < 1 || after.box > 5) viol.push(`box ${after.box}`)
       if (after.dueAt < after.lastAt) viol.push(`dueAt<lastAt ${id}`)
@@ -161,7 +143,7 @@ function simulate(name: string, seed: number) {
       level: me.level,
       xp: me.xp.xp,
       freezes: me.streak.freezes,
-      answers: n,
+      answers: answeredToday,
     })
   }
   return { rows, viol, repeats, repeatUnexplained, repeatCtx, dueFirstChecks, totalAnswers, blob }
@@ -174,7 +156,7 @@ describe('learner simulation (120 days, 3000 words)', () => {
       const res = simulate(name, 1000 + i)
       const pick = [3, 7, 14, 30, 60, 90, 120]
       console.log(
-        `\n[learner:${name}] answers=${res.totalAnswers} dueFirstRoundsChecked=${res.dueFirstChecks} repeatsInARow=${res.repeats} (${Date.now() - t} ms)\n` +
+        `\n[learner:${name}] answers=${res.totalAnswers} cardsChecked=${res.dueFirstChecks} repeatsInARow=${res.repeats} (${Date.now() - t} ms)\n` +
           pick
             .map((d) => res.rows[d - 1]!)
             .map(
@@ -189,9 +171,8 @@ describe('learner simulation (120 days, 3000 words)', () => {
         `  final: achievements=${Object.keys(res.blob.ach).length}/15 stamps=${Object.keys(res.blob.stamps).length} freezeUsed=${res.blob.freezeUsed.length}`,
       )
       expect(res.viol).toEqual([])
-      // BUG-1 (session.ts requeueMiss): a miss on the LAST card of a round re-serves the same word at once.
-      // Every repeat must be of that kind; anything else is a new failure.
-      expect(res.repeatUnexplained).toBe(0)
+      // a word comes twice in a row only when it is the only card waiting (e.g. the last learning step of the day)
+      expect(res.repeats).toBeLessThan(res.totalAnswers * 0.05)
     })
   }
 })

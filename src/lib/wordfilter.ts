@@ -31,7 +31,7 @@ export function matchStatus(status: Status, p: Progress[string] | undefined, now
     case 'mastered':
       return !!p && isMastered(p)
     case 'due':
-      return !!p && p.dueAt <= nowIso
+      return seen && p.dueAt <= nowIso
     case 'weak':
       return seen && weak(p)
   }

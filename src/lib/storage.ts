@@ -180,10 +180,12 @@ export function saveProgress(p: Progress): boolean {
 
 export function loadQueue(): Queue {
   const v = read(kp('queue'))
-  if (isObj(v) && Array.isArray(v.order) && v.order.every(str) && num(v.round) && num(v.unlocked)) {
-    return { order: v.order as string[], round: v.round as number, unlocked: v.unlocked as number }
+  // a queue saved by the old round-based drill has `order`: start fresh
+  if (!isObj(v) || 'order' in v) return emptyQueue()
+  return {
+    ...(str(v.last) && { last: v.last as string }),
+    ...(str(v.day) && num(v.extra) && { day: v.day as string, extra: v.extra as number }),
   }
-  return emptyQueue()
 }
 export function saveQueue(q: Queue): boolean {
   return write(kp('queue'), q)

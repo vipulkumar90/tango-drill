@@ -7,7 +7,7 @@ import { loadDict } from '../lib/similar'
 import * as api from '../lib/api'
 import { clearSession, initUser } from '../lib/account'
 import type { Progress, Word, WordState } from '../lib/types'
-import { buildProgress, emptyQueue } from '../lib/session'
+import { buildProgress, emptyQueue, newToday } from '../lib/session'
 import {
   loadDeck,
   loadLib,
@@ -184,6 +184,7 @@ export function Main({
   }, [settled, statsBlob, updateStats])
   const doneToday = settled.streak.doneToday
   const [today, setToday] = useState(() => dayKey(Date.now()))
+  const newDone = newToday(progress, today)
   /** Every answer: log it, settle against the new progress, toast what this sitting earned. */
   const onAnswer = (correct: boolean, lastMs: number, after: WordState) => {
     const next = recordAnswer(statsBlob, correct, Date.now(), lastMs)
@@ -495,6 +496,7 @@ export function Main({
                 setProgress={updateProgress}
                 onDeck={() => setScreen('deck')}
                 onAnswer={onAnswer}
+                newDone={newDone}
                 goal={goalInfo}
                 sentence={statsBlob.settings.sentence}
                 sound={soundOn}

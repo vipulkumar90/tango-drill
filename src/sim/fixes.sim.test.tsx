@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act, useEffect, useState } from 'react'
-import { applyAnswer, newState, nextWordId, requeueMiss, buildProgress } from '../lib/session'
+import { applyAnswer, newState } from '../lib/session'
 import { mergeStats, normalizeStats, prune, recordAnswer } from '../lib/stats'
 import { emptyBlob, type StatsBlob } from '../lib/stats-types'
 import { loadProgress, setStorageUser } from '../lib/storage'
@@ -10,7 +10,6 @@ import { parseSnapshot } from '../lib/backup'
 import { toCsv, parseDeck } from '../lib/parse'
 import { useProgressSync } from '../ui/useProgressSync'
 import type { Progress, Word } from '../lib/types'
-import { makeLibrary } from './harness'
 
 // Opaque import: the worker is type-checked by its own tsconfig, not by the app program.
 const WSTATS = '../worker/stats'
@@ -22,17 +21,6 @@ const NOW = '2026-05-05T10:00:00.000Z'
 const w = (id: string): Word => ({ id, kanji: '日', reading: 'にち', meaning: id, sentence: '' })
 
 describe('fixes: client logic', () => {
-  it('BUG-1: a miss on the last card of a round is not served first in the next round', () => {
-    const lib = makeLibrary(30, 1)
-    let p: Progress = buildProgress(lib, {}, NOW)
-    for (const x of lib.slice(0, 3))
-      p[x.id] = applyAnswer(p[x.id]!, true, '2026-05-01T00:00:00.000Z')
-    const id = lib[0]!.id
-    p = { ...p, [id]: applyAnswer(p[id]!, false, NOW) } // the only word due now
-    const q = requeueMiss({ order: [], round: 1, unlocked: 10 }, id, () => 0.5)
-    expect(q.order).toEqual([]) // not requeued into the empty round
-    expect(nextWordId(q, p, () => 0.5, NOW).id).not.toBe(id)
-  })
   it('BUG-2/3: loadProgress refuses a fractional box and the __proto__ key', () => {
     setStorageUser('fx')
     const s = (id: string, box: number) => ({

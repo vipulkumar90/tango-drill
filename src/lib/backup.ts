@@ -32,6 +32,10 @@ const STATE_KEYS = [
   'lastAt',
   'd',
   'dl',
+  'ivl',
+  'ease',
+  'step',
+  'fs',
 ]
 
 const isTime = (v: unknown): v is string => str(v) && Number.isFinite(Date.parse(v))
@@ -75,7 +79,14 @@ function validState(s: unknown, id: string): boolean {
     (s.lastAt === undefined || str(s.lastAt)) &&
     (s.d === undefined ||
       (Number.isInteger(s.d) && (s.d as number) >= 0 && (s.d as number) <= 100_000)) &&
-    (s.dl === undefined || (str(s.dl) && /^\d{4}-\d\d-\d\d$/.test(s.dl)))
+    (s.dl === undefined || (str(s.dl) && /^\d{4}-\d\d-\d\d$/.test(s.dl))) &&
+    (s.ivl === undefined ||
+      (Number.isInteger(s.ivl) && (s.ivl as number) >= 0 && (s.ivl as number) <= 36_500)) &&
+    (s.ease === undefined ||
+      (num(s.ease) && (s.ease as number) >= 1 && (s.ease as number) <= 10)) &&
+    (s.step === undefined ||
+      (Number.isInteger(s.step) && (s.step as number) >= 0 && (s.step as number) <= 9)) &&
+    (s.fs === undefined || (str(s.fs) && /^\d{4}-\d\d-\d\d$/.test(s.fs)))
   )
 }
 

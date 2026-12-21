@@ -2,14 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SAMPLE_TSV } from '../data/sample'
 import { parseDeck } from './parse'
 import { buildQuestion } from './question'
-import {
-  allowedKinds,
-  applyAnswer,
-  buildProgress,
-  emptyQueue,
-  nextWordId,
-  requeueMiss,
-} from './session'
+import { allowedKinds, applyAnswer, buildProgress, emptyQueue, nextWordId } from './session'
 import type { Face, Progress, QuestionKind, Rng, Word } from './types'
 
 const seeded =
@@ -31,30 +24,26 @@ describe('session integration (30-word sample deck)', () => {
     expect(deck).toHaveLength(30)
   })
 
-  it('covers every unlocked word each round, nothing starved over 8 rounds', () => {
+  it('over 10 days every word gets started and no card is ever a word that is not due', () => {
     const rng = seeded(1)
     let p: Progress = buildProgress(deck, {}, T0)
     let q = emptyQueue()
-    const ids = Object.keys(p)
-    const seenInRound = new Map<number, Set<string>>()
-    const unlockedAt = new Map<number, number>()
-    for (let i = 0; i < 800 && q.round <= 8; i++) {
-      const n = nextWordId(q, p, rng)
-      q = n.queue
-      if (q.round > 8) break
-      if (!seenInRound.has(q.round)) seenInRound.set(q.round, new Set())
-      seenInRound.get(q.round)!.add(n.id)
-      unlockedAt.set(q.round, q.unlocked)
-      const ok = rng() < 0.75
-      p = { ...p, [n.id]: applyAnswer(p[n.id]!, ok, T0) }
-      if (!ok) q = requeueMiss(q, n.id, rng)
+    const started = new Set<string>()
+    for (let day = 0; day < 10; day++) {
+      let now = new Date(Date.parse(T0) + day * 864e5).toISOString()
+      for (let i = 0; i < 300; i++) {
+        const n = nextWordId(q, p, rng, now)
+        q = n.queue
+        if (!n.id) break
+        const st = p[n.id]!
+        if (st.seen > 0 && st.step === undefined)
+          expect(st.dueAt <= now, `${n.id} day ${day}`).toBe(true)
+        started.add(n.id)
+        p = { ...p, [n.id]: applyAnswer(st, rng() < 0.75, now) }
+        now = new Date(Date.parse(now) + 20_000).toISOString()
+      }
     }
-    for (let r = 1; r <= 7; r++) {
-      expect([...seenInRound.get(r)!].sort(), `round ${r}`).toEqual(
-        ids.slice(0, unlockedAt.get(r)!).sort(),
-      )
-    }
-    expect(unlockedAt.get(3)).toBe(30)
+    expect(started.size).toBe(30)
   })
 
   it('3 correct -> furigana off, no reading shown for A/C, never kind B; 1 wrong -> furigana on, streak 0', () => {

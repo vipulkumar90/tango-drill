@@ -25,7 +25,8 @@ To build a deck from a book page, photograph it and send it to ChatGPT with the 
 
 - **New look**: calmer palette, Dela Gothic One for the prompt word and brand, Zen Kaku Gothic New for text, hanko-style seal. Fonts are small self-hosted subsets (about 400 KB for everything, loaded lazily with a system Japanese fallback for rare kanji).
 - **Safety**: library history with typed-confirmation restore, a confirm step before a shrinking upload, full JSON backup, and undo.
-- **Stats and goals**: a private Me tab with a daily goal (minutes or reviews, default 10), streak with earned freezes and a comeback bonus, XP and level, 7-day review forecast, weak spots and 15 achievements. Mastery is honest: a word's box rises only when it is due.
+- **Stats and goals**: a private Me tab with a daily goal (minutes or reviews, default 10), streak with earned freezes and a comeback bonus, XP and level, 7-day review forecast, weak spots and 15 achievements. Mastery is honest: a word's interval only grows when it is due.
+- **Spaced repetition (Anki-style)**: a new word goes through learning steps (1 min, 10 min), then 1 day; each due review multiplies the interval by the word's ease (starts 2.5, drops 0.2 on a lapse, floor 1.3); a miss sends it to a 10-minute relearning step with 30% of its interval. Reviews are due by study day (4 am rollover), up to 20 new words a day are mixed in with the due ones, and words that are not due are never shown. When nothing is due you can learn 10 more new words or review ahead (early answers do not change the schedule). The scheduler follows the behaviour of Anki's classic scheduler; no Anki code is used.
 - **Kanji cards**: built automatically from the kanji in your own decks (KANJIDIC2 data), in four mastery tiers: Seen, Learning, Known, Mastered. Finishing a chapter earns a stamp.
 - **Sound**: short soft effects for right, wrong, stamp, level-up and unlock, with a mute toggle (off-able, never autoplays).
 

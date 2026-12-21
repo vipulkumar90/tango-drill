@@ -3,14 +3,47 @@ import { FURIGANA_OFF_STREAK } from './types'
 import { dayKey } from './streak'
 import { isMastered } from './stats'
 
-/** Days until due per Leitner box 1..5 (idea from career-bloom leitner.ts). */
+// Scheduler modelled on the behaviour of Anki's classic (SM-2 style) scheduler: learning steps, ease factor, lapses,
+// reviews due by day, a daily new-word limit and new words mixed in with the due ones. Right = "Good", wrong = "Again"
+// (a multiple-choice quiz has no Hard/Easy). Behaviour only, no code taken from Anki (AGPL).
+export const LEARN_STEPS = [1, 10] // minutes: a new word
+export const RELEARN_STEPS = [10] // minutes: a word that was forgotten
+export const GRADUATE_DAYS = 1
+export const START_EASE = 2.5
+export const MIN_EASE = 1.3
+export const LAPSE_EASE = -0.2
+export const LAPSE_KEEP = 0.3 // Anki's default is 0 (back to 1 day); a mis-tapped option is cheaper in a quiz, so keep 30%
+export const MAX_IVL = 365
+export const NEW_PER_DAY = 20
+export const NEW_MORE = 10 // "learn more new words" at the end of the day's queue
+export const LEARN_AHEAD_MIN = 20
+/** Old Leitner intervals; only used to migrate states saved before the Anki-style scheduler. */
 export const BOX_DAYS = [1, 2, 4, 8, 16] as const
-export const BATCH = 10
 
 const DAY = 86_400_000
-const dueFor = (box: number, now: string) =>
-  new Date(new Date(now).getTime() + BOX_DAYS[box - 1]! * DAY).toISOString()
+const MIN = 60_000
 type Box = WordState['box']
+
+/** Legacy box (1..5) derived from the interval, so stats, cards and the Words list keep reading `box`. */
+export const boxOf = (ivl: number): Box =>
+  (ivl >= 16 ? 5 : ivl >= 8 ? 4 : ivl >= 4 ? 3 : ivl >= 2 ? 2 : 1) as Box
+/** Review interval in days (0 = still being learned). States saved before the change get it from their box. */
+export const ivlOf = (s: WordState): number =>
+  s.ivl ?? (s.seen > 0 && s.step === undefined ? BOX_DAYS[s.box - 1]! : 0)
+export const easeOf = (s: WordState) => s.ease ?? START_EASE
+const inSteps = (s: WordState) => s.step !== undefined
+
+/** 04:00 local of the day that is `add` days after today's study day: a review is due from then on, whatever the hour. */
+export function dayStart(now: string, add = 0): string {
+  const d = new Date(now)
+  return new Date(
+    d.getFullYear(),
+    d.getMonth(),
+    d.getDate() - (d.getHours() < 4 ? 1 : 0) + add,
+    4,
+  ).toISOString()
+}
+const inMin = (now: string, m: number) => new Date(new Date(now).getTime() + m * MIN).toISOString()
 
 export function newState(w: Word, now: string): WordState {
   return {
@@ -26,36 +59,81 @@ export function newState(w: Word, now: string): WordState {
   }
 }
 
-/** Right: streak+1; at FURIGANA_OFF_STREAK furigana=false. The box rises only when the word was due (or never seen):
- *  an early correct answer keeps box and dueAt. Wrong: furigana=true, streak=0, box-1. */
-export function applyAnswer(s: WordState, correct: boolean, now: string): WordState {
+/** Interval after a due review answered right: (ivl + half the days it was late) x ease, at least +1 day, small fuzz. */
+function nextInterval(ivl: number, late: number, ease: number, rng?: Rng): number {
+  const base = Math.max(ivl + 1, Math.round((ivl + late / 2) * ease))
+  const fz = rng && base >= 3 ? Math.max(1, Math.round(base * 0.05)) : 0
+  const f = fz ? Math.floor(rng!() * (2 * fz + 1)) - fz : 0
+  return Math.min(MAX_IVL, Math.max(ivl + 1, base + f))
+}
+
+/** Right: streak+1; at FURIGANA_OFF_STREAK furigana=false. A new word walks the learning steps (1 min, 10 min), then
+ *  graduates to a 1-day interval; a due review multiplies its interval by its ease. An early correct answer (reviewing
+ *  ahead) changes nothing in the schedule. Wrong: furigana=true, streak=0; a review lapses (ease -0.2, interval x0.3,
+ *  10-minute relearning step), a word in the steps goes back to the first step. */
+export function applyAnswer(s: WordState, correct: boolean, now: string, rng?: Rng): WordState {
+  const day = dayKey(now)
+  const ivl = ivlOf(s)
+  const base = { ...s, seen: s.seen + 1, lastAt: now, ...(s.seen === 0 && { fs: day }) }
   if (correct) {
     const streak = s.streak + 1
-    const rise = s.seen === 0 || s.dueAt <= now
-    const box = rise ? (Math.min(5, s.box + 1) as Box) : s.box
-    const day = dayKey(now)
-    return {
-      ...s,
+    const common = {
+      ...base,
       streak,
-      box,
-      seen: s.seen + 1,
       correct: s.correct + 1,
-      lastAt: now,
-      dueAt: rise ? dueFor(box, now) : s.dueAt,
       ...(s.dl !== day && { d: (s.d ?? 0) + 1, dl: day }),
       furigana: streak >= FURIGANA_OFF_STREAK ? false : s.furigana,
     }
+    const steps = ivl ? RELEARN_STEPS : LEARN_STEPS
+    if (inSteps(s) || s.seen === 0) {
+      const at = s.seen === 0 ? 1 : s.step! + 1 // a new word has just been shown once: the next step is the 2nd
+      if (at < steps.length)
+        return {
+          ...common,
+          ivl,
+          step: at,
+          ease: easeOf(s),
+          box: boxOf(ivl),
+          dueAt: inMin(now, steps[at]!),
+        }
+      const g = ivl || GRADUATE_DAYS // graduating from the steps; a relearned word keeps its reduced interval
+      const grad: WordState = {
+        ...common,
+        ivl: g,
+        ease: easeOf(s),
+        box: boxOf(g),
+        dueAt: dayStart(now, g),
+      }
+      delete grad.step
+      return grad
+    }
+    if (s.dueAt > now) return { ...common, ivl, ease: easeOf(s), box: boxOf(ivl) } // early: schedule untouched
+    const late = Math.max(
+      0,
+      Math.round((new Date(dayStart(now)).getTime() - new Date(s.dueAt).getTime()) / DAY),
+    )
+    const n = nextInterval(ivl, late, easeOf(s), rng)
+    return { ...common, ivl: n, ease: easeOf(s), box: boxOf(n), dueAt: dayStart(now, n) }
   }
-  const box = Math.max(1, s.box - 1) as Box
-  return {
-    ...s,
+  const lost = {
+    ...base,
     furigana: true,
     streak: 0,
-    box,
-    seen: s.seen + 1,
     miss: s.miss + 1,
-    lastAt: now,
-    dueAt: now,
+  }
+  if (inSteps(s) || s.seen === 0) {
+    const first = (ivl ? RELEARN_STEPS : LEARN_STEPS)[0]!
+    return { ...lost, ivl, step: 0, ease: easeOf(s), box: boxOf(ivl), dueAt: inMin(now, first) }
+  }
+  const kept = Math.max(1, Math.round(ivl * LAPSE_KEEP))
+  const ease = Math.max(MIN_EASE, easeOf(s) + LAPSE_EASE)
+  return {
+    ...lost,
+    ivl: kept,
+    step: 0,
+    ease,
+    box: boxOf(kept),
+    dueAt: inMin(now, RELEARN_STEPS[0]!),
   }
 }
 
@@ -68,15 +146,14 @@ export function allowedKinds(s: WordState, w?: { kanji: string }): QuestionKind[
     : kinds
 }
 
-/** Plain JSON. `order` = cards left in the current round (front = next). `unlocked` = deck prefix size in play. */
+/** Plain JSON, saved with the progress. `last` keeps the same word from coming twice in a row; `extra` is the number of
+ *  "learn more" new words the learner asked for on study day `day`. */
 export interface Queue {
-  order: string[]
-  round: number
-  unlocked: number
-  /** a word missed on the last card of a round: the next round must not open with it */
-  skip?: string
+  last?: string
+  day?: string
+  extra?: number
 }
-export const emptyQueue = (): Queue => ({ order: [], round: 0, unlocked: 0 })
+export const emptyQueue = (): Queue => ({})
 
 export function buildProgress(deck: Word[], existing: Progress, now: string): Progress {
   const p: Progress = {}
@@ -84,8 +161,10 @@ export function buildProgress(deck: Word[], existing: Progress, now: string): Pr
   return p
 }
 
+const isDue = (s: WordState, now: string) => s.seen > 0 && s.dueAt <= now
+
 export function dueCount(p: Progress, now: string): number {
-  return Object.values(p).filter((s) => s.dueAt <= now).length
+  return Object.values(p).filter((s) => isDue(s, now)).length
 }
 
 export function summary(deck: Word[], p: Progress) {
@@ -103,45 +182,96 @@ export function summary(deck: Word[], p: Progress) {
   return { total: deck.length, new: nw, learning, furiganaOff, mastered }
 }
 
-/** Every unlocked word once per round (due first, then new, then the rest); next 10 words unlock when a round ends.
- *  Deck order = key order of `p`. Call requeueMiss after a wrong answer. */
+/** Words first answered on study day `day` (counts toward the daily new-word limit). */
+export const newToday = (p: Progress, day: string) =>
+  Object.values(p).filter((s) => s.fs === day).length
+const extraFor = (q: Queue, day: string) => (q.day === day ? (q.extra ?? 0) : 0)
+
+/** What the learner has waiting, Anki style: new (up to today's limit), learning (steps due soon), reviews due. */
+export function queueCounts(
+  p: Progress,
+  q: Queue,
+  now: string,
+  doneNew = newToday(p, dayKey(now)),
+) {
+  const ahead = inMin(now, LEARN_AHEAD_MIN)
+  let fresh = 0,
+    learning = 0,
+    review = 0
+  for (const s of Object.values(p)) {
+    if (s.seen === 0) fresh++
+    else if (inSteps(s)) learning += s.dueAt <= ahead ? 1 : 0
+    else if (s.dueAt <= now) review++
+  }
+  const left = Math.max(0, NEW_PER_DAY + extraFor(q, dayKey(now)) - doneNew)
+  return { new: Math.min(fresh, left), freshTotal: fresh, learning, review }
+}
+
+/** Next card: learning steps that are due, then due reviews with new words mixed in (new first in proportion to what is
+ *  left of each), then a learning step that is due within 20 minutes. Never a word that is not due: when nothing is
+ *  waiting it returns id '' (the drill offers "learn more new words" or "review ahead"). `ahead` serves the words not due
+ *  yet, least recently answered first; answering them early leaves their schedule alone. */
 export function nextWordId(
   q: Queue,
   p: Progress,
   rng: Rng,
   now: string = new Date().toISOString(),
+  o: { newDone?: number; ahead?: boolean } = {},
 ): { id: string; queue: Queue } {
+  const day = dayKey(now)
   const ids = Object.keys(p)
-  let { order, round, unlocked } = q
-  order = order.filter((id) => id in p)
-  if (!order.length) {
-    if (!ids.length) return { id: '', queue: { order: [], round, unlocked } }
-    unlocked = Math.min(ids.length, Math.max(unlocked, 0) + BATCH)
-    round++
-    // due words first (oldest dueAt), then new words in deck order, then the rest low boxes first-ish
-    const due = ids.filter((id) => p[id]!.seen > 0 && p[id]!.dueAt <= now)
-    due.sort((a, b) => (p[a]!.dueAt < p[b]!.dueAt ? -1 : p[a]!.dueAt > p[b]!.dueAt ? 1 : 0))
-    const dueSet = new Set(due)
-    const pool = ids.slice(0, unlocked).filter((id) => !dueSet.has(id))
-    const fresh = pool.filter((id) => p[id]!.seen === 0)
-    const rest = pool
-      .filter((id) => p[id]!.seen > 0)
-      .map((id) => ({ id, k: p[id]!.box + rng() * 2.5 }))
-      .sort((a, b) => a.k - b.k)
-      .map((x) => x.id)
-    order = [...due, ...fresh, ...rest]
-    if (q.skip && order[0] === q.skip && order.length > 1)
-      [order[0], order[1]] = [order[1]!, order[0]!]
+  const ok = (id: string) => id !== q.last
+  const pick = (list: string[]) => {
+    const one = list.filter(ok)
+    return (one.length ? one : list)[0]
   }
-  return { id: order[0]!, queue: { order: order.slice(1), round, unlocked } }
+  const out = (id: string): { id: string; queue: Queue } => ({
+    id,
+    queue: { ...q, day, extra: extraFor(q, day), last: id || q.last },
+  })
+  const byDue = (a: string, b: string) =>
+    p[a]!.dueAt < p[b]!.dueAt ? -1 : p[a]!.dueAt > p[b]!.dueAt ? 1 : 0
+
+  const learn = ids
+    .filter((id) => p[id]!.seen > 0 && inSteps(p[id]!) && p[id]!.dueAt <= now)
+    .sort(byDue)
+  const l = pick(learn)
+  if (l) return out(l)
+
+  const review = ids
+    .filter((id) => p[id]!.seen > 0 && !inSteps(p[id]!) && p[id]!.dueAt <= now)
+    .sort(byDue)
+  const fresh = ids.filter((id) => p[id]!.seen === 0)
+  const left = Math.max(0, NEW_PER_DAY + extraFor(q, day) - (o.newDone ?? newToday(p, day)))
+  const newN = Math.min(fresh.length, left)
+  if (review.length + newN) {
+    const useNew = newN > 0 && (review.length === 0 || rng() < newN / (newN + review.length))
+    const id = useNew ? pick(fresh) : pick(review)
+    if (id) return out(id)
+  }
+
+  const soon = ids
+    .filter(
+      (id) => p[id]!.seen > 0 && inSteps(p[id]!) && p[id]!.dueAt <= inMin(now, LEARN_AHEAD_MIN),
+    )
+    .sort(byDue)
+  const s = pick(soon)
+  if (s) return out(s)
+
+  if (o.ahead) {
+    // least recently answered first, so a small set cycles through every word instead of bouncing between two
+    const next = ids
+      .filter((id) => p[id]!.seen > 0 && p[id]!.dueAt > now)
+      .sort((a, b) => (p[a]!.lastAt < p[b]!.lastAt ? -1 : p[a]!.lastAt > p[b]!.lastAt ? 1 : 0))
+    const a = pick(next)
+    if (a) return out(a)
+  }
+  return out('')
 }
 
-/** After a miss: show the word again 3-5 cards later in this round. */
-export function requeueMiss(q: Queue, id: string, rng: Rng): Queue {
-  if (!q.order.length) return { ...q, skip: id } // last card: the next round (due first) serves it, just not first
-  const at = Math.min(q.order.length, 3 + Math.floor(rng() * 3))
-  const order = [...q.order]
-  order.splice(at, 0, id)
-  return { ...q, order }
+/** "Learn more new words": raise today's limit by NEW_MORE. */
+export const moreNew = (q: Queue, now: string): Queue => {
+  const day = dayKey(now)
+  return { ...q, day, extra: extraFor(q, day) + NEW_MORE }
 }
 export type { Question }

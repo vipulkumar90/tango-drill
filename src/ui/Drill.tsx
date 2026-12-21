@@ -8,7 +8,9 @@ import {
   emptyQueue,
   newState,
   nextWordId,
-  requeueMiss,
+  moreNew,
+  NEW_MORE,
+  queueCounts,
   summary,
   type Queue,
 } from '../lib/session'
@@ -36,6 +38,8 @@ interface Props {
   goal?: { spent: number; need: number; done: boolean; unit: 'min' | 'reviews' }
   sentence?: 'show' | 'tap'
   sound?: boolean
+  /** Words first answered today in the whole library: the daily new-word limit is shared by every range. */
+  newDone?: number
   /** Subset drill (weak words): the queue is kept in memory so the normal rounds are untouched. */
   ephemeral?: boolean
 }
@@ -45,8 +49,14 @@ const RAIL = 8
 const rng = Math.random
 const now = () => new Date().toISOString()
 
-function draw(deck: Word[], progress: Progress, queue: Queue): { cur: Cur; queue: Queue } {
-  const { id, queue: nq } = nextWordId(queue, progress, rng)
+function draw(
+  deck: Word[],
+  progress: Progress,
+  queue: Queue,
+  o: { newDone?: number; ahead?: boolean } = {},
+): { cur: Cur | null; queue: Queue } {
+  const { id, queue: nq } = nextWordId(queue, progress, rng, now(), o)
+  if (!id) return { cur: null, queue: nq } // nothing due: the caller shows the caught-up panel
   const w = deck.find((x) => x.id === id)
   if (!w) throw new Error('word not found')
   const st = progress[id] ?? newState(w, now())
@@ -169,6 +179,7 @@ export function Drill({
   goal,
   sentence = 'tap',
   sound = true,
+  newDone,
   ephemeral,
 }: Props) {
   const t = useT()
@@ -176,22 +187,23 @@ export function Drill({
   useEffect(() => {
     lastRef.current = Date.now()
   }, [])
+  // review ahead: serve words that are not due yet (their schedule stays); a weak-words drill always does
+  const [ahead, setAhead] = useState(!!ephemeral)
   const [session, setSession] = useState<{ cur: Cur | null; err: string; queue: Queue }>(() => {
     const queue = ephemeral ? emptyQueue() : loadQueue()
     try {
       if (!deck.length) return { cur: null, err: '', queue }
-      const d = draw(deck, progress, queue)
+      const d = draw(deck, progress, queue, { newDone, ahead })
       // queue is persisted on answer only, so a reload mid-question redraws this word
       return { cur: d.cur, err: '', queue: d.queue }
     } catch (e) {
       return { cur: null, err: e instanceof Error ? e.message : String(e), queue }
     }
   })
-  const [stats, setStats] = useState<{ n: number; ok: number; hist: boolean[]; round: number }>({
+  const [stats, setStats] = useState<{ n: number; ok: number; hist: boolean[] }>({
     n: 0,
     ok: 0,
     hist: [],
-    round: 0,
   })
   const { cur, err, queue } = session
   const sum = useMemo(() => summary(deck, progress), [deck, progress])
@@ -200,26 +212,25 @@ export function Drill({
     if (!cur || cur.picked) return
     const opt = cur.q.options.find((o) => o.key === key)
     if (!opt) return
-    const after = applyAnswer(cur.st, opt.correct, now())
+    const after = applyAnswer(cur.st, opt.correct, now(), rng)
     const np = { ...progress, [after.id]: after }
-    const nq = opt.correct ? queue : requeueMiss(queue, after.id, rng)
     setProgress(np)
-    if (!ephemeral) saveQueue(nq)
+    if (!ephemeral) saveQueue(queue)
     onAnswer?.(opt.correct, lastRef.current, after)
     lastRef.current = Date.now()
     playSound(opt.correct ? 'correct' : 'wrong', sound)
     setStats((s) => ({
       n: s.n + 1,
       ok: s.ok + (opt.correct ? 1 : 0),
-      // the rail is per round: the first answer of a new round starts it again
-      hist: [...(s.round === queue.round ? s.hist : []), opt.correct].slice(-RAIL),
-      round: queue.round,
+      hist: [...s.hist, opt.correct].slice(-RAIL),
     }))
-    setSession({ cur: { ...cur, picked: key, after }, err: '', queue: nq })
+    setSession({ cur: { ...cur, picked: key, after }, err: '', queue })
   }
-  const next = () => {
+  const next = (o: { queue?: Queue; ahead?: boolean } = {}) => {
     try {
-      const d = draw(deck, progress, queue)
+      const q0 = o.queue ?? queue
+      const d = draw(deck, progress, q0, { newDone, ahead: o.ahead ?? ahead })
+      if (o.queue && !ephemeral) saveQueue(o.queue)
       setSession({ cur: d.cur, err: '', queue: d.queue })
     } catch (e) {
       setSession({ cur: null, err: e instanceof Error ? e.message : String(e), queue })
@@ -257,11 +268,37 @@ export function Drill({
         </button>
       </section>
     )
+  if (!cur && !err) {
+    const c = queueCounts(progress, queue, now(), newDone)
+    return (
+      <section className="panel empty" aria-labelledby="idle-title">
+        <StampBook />
+        <h2 id="idle-title">{t('drill.caughtUp')}</h2>
+        <p>{t('drill.caughtUpNote')}</p>
+        <div className="row">
+          {c.freshTotal > 0 && (
+            <button className="btn primary" onClick={() => next({ queue: moreNew(queue, now()) })}>
+              {t('drill.moreNew', { n: Math.min(c.freshTotal, NEW_MORE) })}
+            </button>
+          )}
+          <button
+            className="btn"
+            onClick={() => {
+              setAhead(true)
+              next({ ahead: true })
+            }}
+          >
+            {t('drill.reviewAhead')}
+          </button>
+        </div>
+      </section>
+    )
+  }
   if (!cur)
     return (
       <section className="panel empty" role="alert">
         <p>{t('drill.error', { msg: err })}</p>
-        <button className="btn" onClick={next}>
+        <button className="btn" onClick={() => next()}>
           {t('drill.next')}
         </button>
       </section>
@@ -282,12 +319,17 @@ export function Drill({
     : null
   const shown = after ?? st
   const pct = stats.n ? Math.round((stats.ok / stats.n) * 100) : null
-  const railHist = stats.round === queue.round ? stats.hist : []
+  const railHist = stats.hist
+  const counts = queueCounts(progress, queue, now(), newDone)
 
   return (
     <section className="drill" aria-labelledby="q-title">
       <div className="statline">
-        <span>{t('drill.round', { n: queue.round })}</span>
+        <span className="qcounts">
+          {ahead
+            ? t('drill.aheadLabel')
+            : t('drill.counts', { n: counts.new, l: counts.learning, d: counts.review })}
+        </span>
         <span
           className="rail"
           role="img"
@@ -329,7 +371,7 @@ export function Drill({
       </div>
 
       <div className="stage">
-        <div className="card prompt" key={`${queue.round}-${q.wordId}-${st.seen}`}>
+        <div className="card prompt" key={`${stats.n}-${q.wordId}`}>
           <h2 id="q-title" className="qtitle">
             {t(`drill.q.${q.kind}` as 'drill.q.A')}
           </h2>
@@ -363,7 +405,7 @@ export function Drill({
 
         <div className="answers">
           <Options
-            key={`${queue.round}-${q.wordId}-${st.seen}`}
+            key={`${stats.n}-${q.wordId}`}
             q={q}
             picked={picked}
             label={t('drill.options')}
@@ -383,7 +425,7 @@ export function Drill({
                 <WordCard w={word} before={st.furigana} after={after.furigana} />
                 {word.sentence && (
                   <SentenceView
-                    key={`${queue.round}-${word.id}-${st.seen}`}
+                    key={`${stats.n}-${word.id}`}
                     word={word}
                     always={sentence === 'show'}
                   />
@@ -392,7 +434,7 @@ export function Drill({
             )}
           </div>
           {picked ? (
-            <button className="btn primary next" autoFocus onClick={next}>
+            <button className="btn primary next" autoFocus onClick={() => next()}>
               {t('drill.next')}
             </button>
           ) : (
