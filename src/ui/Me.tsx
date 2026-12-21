@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { loadKanjiTable, PIPS, TIERS, type Card, type KanjiTable } from '../lib/cards'
+import { loadKanjiTable, TIERS, type Card, type KanjiTable } from '../lib/cards'
 import { buildMe } from '../lib/me'
 import { withSettings } from '../lib/settings'
 import type { Settings, StatsBlob } from '../lib/stats-types'
@@ -108,16 +108,6 @@ function Seg<V extends string>({
   )
 }
 
-function Pips({ n }: { n: number }) {
-  return (
-    <span className="pips" aria-hidden="true">
-      {PIPS.map((m) => (
-        <i key={m} className={n >= m ? 'on' : ''} />
-      ))}
-    </span>
-  )
-}
-
 function KanjiSheet({ card, words, onClose }: { card: Card; words: Word[]; onClose: () => void }) {
   const t = useT()
   return (
@@ -137,7 +127,6 @@ function KanjiSheet({ card, words, onClose }: { card: Card; words: Word[]; onClo
           {card.kanji}
         </p>
         <p className="sheet-tier">{t(`me.tier.${card.tier}` as Key)}</p>
-        <Pips n={card.seen} />
         <p className="muted small">
           {t('me.seenTimes', { n: card.seen })}
           {card.seen > 0 && ` · ${t('me.accuracy', { p: Math.round((100 * card.correct) / card.seen) })}`}
@@ -429,8 +418,7 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
                       <span className="jp" lang="ja" aria-hidden="true">
                         {c.kanji}
                       </span>
-                    <Pips n={c.seen} />
-                      <b className="kcount" aria-hidden="true">
+                    <b className="kcount" aria-hidden="true">
                         {c.seen}
                       </b>
                     </button>

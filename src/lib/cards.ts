@@ -16,8 +16,6 @@ export interface Card {
   correct: number
   art: number // seed for the procedural ink-wash border (hash of the codepoint)
 }
-/** Seen-count thresholds for the five pips on a card. */
-export const PIPS = [1, 3, 6, 12, 25]
 export const TIERS: Tier[] = ['new', 'seen', 'learning', 'known', 'mastered']
 const KANJI = /[\u4e00-\u9fff々]/g
 
