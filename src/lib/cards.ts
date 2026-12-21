@@ -12,8 +12,12 @@ export interface Card {
   on?: string
   kun?: string
   jlpt?: number // old 4-level scale from KANJIDIC2 (4 = N5 ... 1 = N1); N3 and N2 kanji share level 2
+  seen: number // answers across all its words
+  correct: number
   art: number // seed for the procedural ink-wash border (hash of the codepoint)
 }
+/** Seen-count thresholds for the five pips on a card. */
+export const PIPS = [1, 3, 6, 12, 25]
 export const TIERS: Tier[] = ['new', 'seen', 'learning', 'known', 'mastered']
 const KANJI = /[\u4e00-\u9fff々]/g
 
@@ -43,6 +47,8 @@ export function deriveCards(library: Word[], p: Progress, table: KanjiTable = {}
       kanji,
       words: ws.map((w) => w.id),
       tier: tierOf(ws, p),
+      seen: ws.reduce((n, w) => n + (p[w.id]?.seen ?? 0), 0),
+      correct: ws.reduce((n, w) => n + (p[w.id]?.correct ?? 0), 0),
       ...(t && { meaning: t[0], on: t[1], kun: t[2], jlpt: t[3] }),
       art: artSeed(kanji),
     }

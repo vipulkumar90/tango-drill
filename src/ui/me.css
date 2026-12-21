@@ -632,3 +632,53 @@ span.kcard {
   place-items: center;
   color: var(--shu-ink);
 }
+
+/* seen-count indicator: five pips + count badge on each card, bar in the sheet */
+.pips {
+  position: absolute;
+  bottom: 7px;
+  left: 0;
+  right: 0;
+  display: flex;
+  justify-content: center;
+  gap: 3px;
+}
+.pips i {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  border: 1px solid currentColor;
+  opacity: 0.45;
+}
+.pips i.on {
+  background: var(--accent, currentColor);
+  border-color: var(--accent, currentColor);
+  opacity: 1;
+}
+.sheet .pips {
+  position: static;
+  margin: 0.4rem 0 0.2rem;
+}
+.sheet .pips i {
+  width: 8px;
+  height: 8px;
+}
+.kcount {
+  position: absolute;
+  top: 3px;
+  right: 6px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+.seen-bar {
+  height: 6px;
+  border-radius: 3px;
+  background: var(--line, rgba(128, 128, 128, 0.3));
+  overflow: hidden;
+}
+.seen-bar span {
+  display: block;
+  height: 100%;
+  background: var(--accent, currentColor);
+}
