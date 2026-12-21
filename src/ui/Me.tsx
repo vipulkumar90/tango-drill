@@ -129,7 +129,8 @@ function KanjiSheet({ card, words, onClose }: { card: Card; words: Word[]; onClo
         <p className="sheet-tier">{t(`me.tier.${card.tier}` as Key)}</p>
         <p className="muted small">
           {t('me.seenTimes', { n: card.seen })}
-          {card.seen > 0 && ` · ${t('me.accuracy', { p: Math.round((100 * card.correct) / card.seen) })}`}
+          {card.seen > 0 &&
+            ` · ${t('me.accuracy', { p: Math.round((100 * card.correct) / card.seen) })}`}
         </p>
         <div className="seen-bar" aria-hidden="true">
           <span style={{ width: `${card.seen ? (100 * card.correct) / card.seen : 0}%` }} />
@@ -418,10 +419,12 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
                       <span className="jp" lang="ja" aria-hidden="true">
                         {c.kanji}
                       </span>
-                    <b className="kcount" aria-hidden="true">
-                        {c.seen}
-                      </b>
                     </button>
+                  )}
+                  {c.tier !== 'new' && (
+                    <b className="kcount" aria-hidden="true">
+                      {c.seen}×
+                    </b>
                   )}
                 </li>
               ))}

@@ -635,18 +635,13 @@ span.kcard {
 
 /* seen-count indicator: count pill on each card, bar in the sheet */
 .kcount {
-  position: absolute;
-  bottom: 2px;
-  right: 2px;
-  min-width: 1.5rem;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--ink);
-  color: var(--surface);
-  font-size: 0.9rem;
+  display: block;
+  margin-top: 4px;
+  font-size: 1rem;
   font-weight: 700;
-  line-height: 1.3;
+  line-height: 1;
   text-align: center;
+  color: var(--ink);
 }
 .seen-bar {
   height: 6px;
