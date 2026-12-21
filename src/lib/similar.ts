@@ -126,6 +126,7 @@ function score(a: Target, c: DictWord, script: Script): number {
     near * 1 +
     samePos * 0.5 +
     (tail ? 0.8 : 0) +
+    (/[\u3040-\u30ff]$/.test(a.kanji) && /[\u3040-\u30ff]$/.test(c.kanji) ? 1.5 : 0) +
     (ac.length === cc.length ? 1 : 0) -
     Math.abs(ac.length - cc.length) * 1.2
   )
@@ -147,14 +148,19 @@ export function lookalikeWords(
   const pre = [...cur, ...fromNeighbours(a, deck, rng, n, skipReading, allowSyn)].filter(
     (h, i, all) => all.findIndex((x) => x.kanji === h.kanji && x.reading === h.reading) === i,
   )
-  if (pre.length >= n) return pre.slice(0, n)
+  // options must end like the answer (okurigana or not), or the odd one out is obvious: top up from the live scan
+  const kanaEnd = (k: string) => /[\u3040-\u30ff]$/.test(k)
+  const fitting = (h: Hit) => !kanaEnd(a.kanji) || kanaEnd(h.kanji)
+  if (pre.length >= n && pre.filter(fitting).length >= 6) return pre.slice(0, n)
   const have = new Set(pre.map((h) => h.kanji + '|' + h.reading))
-  return [
+  const all = [
     ...pre,
     ...runtimeWords(a, deck, rng, n, skipReading).filter(
       (h) => !have.has(h.kanji + '|' + h.reading),
     ),
-  ].slice(0, n)
+  ]
+  // shape-fitting hits first so the cut at n never drops them
+  return [...all.filter(fitting), ...all.filter((h) => !fitting(h))].slice(0, n)
 }
 
 function dictIndex(a: Target): number {

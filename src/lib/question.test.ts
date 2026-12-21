@@ -173,3 +173,35 @@ describe('kind C for kana-only answers', () => {
         }
   })
 })
+
+describe('ending shape does not give the answer away', () => {
+  const mk = (kanji: string, reading: string, meaning: string, i: number): Word =>
+    ({ id: kanji, kanji, reading, meaning, sentence: '', i }) as Word
+  const deck = [
+    mk('測る', 'はかる', 'to measure', 0),
+    mk('量る', 'はかる', 'to weigh', 1),
+    mk('計る', 'はかる', 'to plan', 2),
+    mk('測定', 'そくてい', 'measurement', 3),
+    mk('計画', 'けいかく', 'plan', 4),
+    mk('量産', 'りょうさん', 'mass production', 5),
+    mk('見る', 'みる', 'to see', 6),
+    mk('食べる', 'たべる', 'to eat', 7),
+    mk('学校', 'がっこう', 'school', 8),
+    mk('話す', 'はなす', 'to speak', 9),
+  ]
+  const kana = (s = '') => /[\u3040-\u30ff]$/.test(s)
+  it.each<QuestionKind>(['B', 'C'])(
+    'kind %s: a verb is never the only option ending in kana',
+    (kind) => {
+      for (let s = 1; s <= 200; s++) {
+        const q = buildQuestion(deck[7]!, deck, kind, true, seeded(s)) // 食べる; enough kana-tail words in the deck
+        const a = q.options.find((o) => o.correct)!
+        expect(q.options.filter((o) => kana(o.kanji) === kana(a.kanji)).length).toBeGreaterThan(1)
+      }
+    },
+  )
+  it('kind C: a kanji-ending noun still gets four distinct options', () => {
+    const q = buildQuestion(deck[4]!, deck, 'C', true, seeded(1)) // 計画
+    expect(new Set(q.options.map((o) => o.kanji)).size).toBe(4)
+  })
+})

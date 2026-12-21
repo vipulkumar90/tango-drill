@@ -33,7 +33,7 @@ export function buildQuestion(
   const target = { kanji: w.kanji, reading: w.reading, meaning: w.meaning }
   // real look-alike words (own readings); empty until the dictionary has loaded
   const alike = (pool: Word[], skipReading = false, allowSyn = false) =>
-    lookalikeWords(target, pool, rng, 12, skipReading, allowSyn)
+    lookalikeWords(target, pool, rng, 30, skipReading, allowSyn)
   const rd = (pool: Word[], allowSyn = false) =>
     readingDistractors(
       w.reading,
@@ -144,15 +144,31 @@ export function buildQuestion(
         [...answerKanji].some((k) => LOOKALIKE.get(k)?.includes(c) || similarKanji(k).includes(c)),
     )
   const varied = kind === 'B' || kind === 'C'
+  // ending shape: when the answer ends in okurigana (測る among 測定 / 計画 / 測量) it is the odd one out unless the
+  // wrong options end in kana too. Fit 2 = same last character, 1 = also ends in kana, 0 = anything.
+  // Only for kana-ending answers: a lone kana-ending *wrong* option only removes itself, it never marks the answer.
+  const last = (f: Face) => [...(f.kanji ?? '')].at(-1) ?? ''
+  const isKanaCh = (c: string) => /[\u3040-\u30ff]/.test(c)
+  const fit = (d: Face) =>
+    !varied || !isKanaCh(last(correct))
+      ? 2
+      : last(d) === last(correct)
+        ? 2
+        : isKanaCh(last(d))
+          ? 1
+          : 0
   const used = new Set<string>()
-  for (const pass of varied ? [1, 2, 3] : [3]) {
-    for (const d of ds) {
-      if (picked.length >= 3 || seen.has(sig(d))) continue
-      if (pass < 3 && !related(d)) continue
-      if (pass === 1 && foreign(d).some((c) => used.has(c))) continue
-      seen.add(sig(d))
-      foreign(d).forEach((c) => used.add(c))
-      picked.push(d)
+  for (const minFit of varied ? [2, 1, 0] : [0]) {
+    for (const pass of varied ? [1, 2, 3] : [3]) {
+      for (const d of ds) {
+        if (picked.length >= 3 || seen.has(sig(d))) continue
+        if (fit(d) < minFit) continue
+        if (pass < 3 && !related(d)) continue
+        if (pass === 1 && foreign(d).some((c) => used.has(c))) continue
+        seen.add(sig(d))
+        foreign(d).forEach((c) => used.add(c))
+        picked.push(d)
+      }
     }
   }
   const options = shuffle(
