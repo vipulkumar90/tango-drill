@@ -23,6 +23,8 @@ import { FaceView, Sentence } from './Face'
 import { needlesFor } from './highlight'
 import { useT } from './i18n'
 import { Icon } from './icons'
+import { HINT_MISSES } from '../lib/hints'
+import { Hints } from './Hints'
 import { ReadAlone } from './ReadAlone'
 import { Seal, StampBook } from './Seal'
 import type { ReadAloneStats } from '../lib/stats'
@@ -421,6 +423,14 @@ export function Drill({
           return d ? { ...d, meaning: d.gloss } : { kanji: pickedOpt.kanji }
         })())
       : null
+  // after a mix-up only the kanji that differ need a hint; otherwise all of the word's kanji
+  const differing = word ? kanjiOf(word.kanji).filter((c) => !wrongWord?.kanji.includes(c)) : []
+  const hintFor =
+    word && picked && !right && after && after.miss >= HINT_MISSES
+      ? differing.length
+        ? differing
+        : kanjiOf(word.kanji)
+      : []
   const asking = Array.isArray(retry)
   const askAgain = () =>
     patch({
@@ -568,6 +578,7 @@ export function Drill({
                     onOpen={() => patch({ peek: true })}
                   />
                 )}
+                {hintFor.length > 0 && <Hints kanji={hintFor} />}
                 {word.sentence && (
                   <SentenceView
                     key={`${stats.n}-${word.id}`}

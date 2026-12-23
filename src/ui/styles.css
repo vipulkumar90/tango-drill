@@ -643,6 +643,30 @@ textarea {
   font-size: var(--t-base);
   color: var(--muted);
 }
+.hints {
+  display: grid;
+  gap: var(--s2);
+  padding: var(--s3);
+  border-left: 3px solid var(--shu);
+}
+.hints ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--s3);
+}
+.hints li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--s3);
+  align-items: start;
+}
+.hint-k {
+  font-size: var(--t-xl);
+  line-height: 1.1;
+  font-weight: 700;
+}
 .alone {
   grid-column: 1 / -1;
 }

@@ -17,7 +17,7 @@ const button = (text: string) =>
   [...el.querySelectorAll('button')].find((b) => b.textContent === text)
 
 /** Mounts a drill in which only `word` is due, `seen` answers in, and returns the recorded answers. */
-async function mount(kind: QuestionKind | 'first') {
+async function mount(kind: QuestionKind | 'first', miss = 0) {
   localStorage.clear()
   const past = new Date(Date.now() - 864e5 * 3).toISOString()
   const p: Progress = buildProgress(SAMPLE_DECK, {}, past)
@@ -29,7 +29,7 @@ async function mount(kind: QuestionKind | 'first') {
   // other words are out of the way: already answered and due next year
   const later = new Date(Date.now() + 864e5 * 365).toISOString()
   for (const w of SAMPLE_DECK) p[w.id] = { ...p[w.id]!, seen: 1, ivl: 30, dueAt: later }
-  p[word.id] = s
+  p[word.id] = { ...s, miss }
   const onAnswer = vi.fn<(ok: boolean, last: number, after: WordState) => void>()
   el = document.createElement('div')
   document.body.append(el)
@@ -101,5 +101,27 @@ describe('look-alike compare', () => {
     expect(button('Ask me again')).toBeUndefined()
     expect(button('Next word')).toBeDefined()
     expect(onAnswer).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('memory hint', () => {
+  it('appears from the second miss on, never on the first or on a right answer', async () => {
+    const settle = () => act(async () => void (await new Promise((r) => setTimeout(r, 200))))
+    await mount('A')
+    await pick(false, word.meaning)
+    await settle()
+    expect(el.querySelector('.hints')).toBeNull()
+    await act(async () => root?.unmount())
+    el.remove()
+    await mount('A', 1)
+    await pick(false, word.meaning)
+    await settle()
+    expect(el.querySelector('.hints')!.textContent).toContain('rain')
+    await act(async () => root?.unmount())
+    el.remove()
+    await mount('A', 5)
+    await pick(true, word.meaning)
+    await settle()
+    expect(el.querySelector('.hints')).toBeNull()
   })
 })
