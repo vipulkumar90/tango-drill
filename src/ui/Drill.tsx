@@ -541,9 +541,9 @@ export function Drill({
           <div className="feedback" role="status" aria-live="polite">
             {picked && word && after && !asking && (
               <>
-                <p className={`verdict ${right ? 'ok' : 'bad'}`}>
-                  <Icon name={right ? 'tick' : 'cross'} className="mark" />
-                  {t(right ? 'drill.correct' : 'drill.wrong')}
+                <p className={`verdict ${right || retry ? 'ok' : 'bad'}`}>
+                  <Icon name={right || retry ? 'tick' : 'cross'} className="mark" />
+                  {t(right ? 'drill.correct' : retry ? 'drill.retryDone' : 'drill.wrong')}
                 </p>
                 {change && (
                   <p className="change">
@@ -553,7 +553,6 @@ export function Drill({
                   </p>
                 )}
                 {helped && right && !first && <p className="mark-note">{t('drill.helpedNote')}</p>}
-                {retry === 'done' && <p className="change">{t('drill.retryDone')}</p>}
                 {wrongWord ? (
                   <Compare right={word} wrong={wrongWord} />
                 ) : (

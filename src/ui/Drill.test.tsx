@@ -97,6 +97,7 @@ describe('look-alike compare', () => {
     await click(button('Ask me again'))
     await pick(true, word.kanji)
     expect(el.textContent).toContain('Right this time.')
+    expect(el.textContent).not.toContain('Not quite')
     expect(button('Ask me again')).toBeUndefined()
     expect(button('Next word')).toBeDefined()
     expect(onAnswer).toHaveBeenCalledTimes(1)

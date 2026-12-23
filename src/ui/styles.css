@@ -676,8 +676,9 @@ textarea {
 .cmp-bad .cmp-label {
   color: var(--bad);
 }
+/* one full system font: the bundled subsets lack rarer kanji, and two typefaces would spoil a shape comparison */
 .cmp .huge {
-  font-family: var(--display);
+  font-family: 'Noto Sans JP', 'Hiragino Sans', 'Yu Gothic', sans-serif;
   font-size: var(--t-xl);
   line-height: 1.3;
 }
