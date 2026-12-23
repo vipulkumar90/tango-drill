@@ -14,6 +14,7 @@ import type { Progress, Word } from '../lib/types'
 import { ReadAlone } from './ReadAlone'
 import { readAlone } from '../lib/stats'
 import { Ruby } from './Face'
+import { Hints } from './Hints'
 import { useT, type Key } from './i18n'
 import { Icon } from './icons'
 import { useLang, useLook, useTheme } from './prefs'
@@ -206,6 +207,7 @@ function KanjiSheet({
             )}
           </p>
         )}
+        <Hints kanji={[card.kanji]} />
         <h4>{t('me.cardWords')}</h4>
         <ul className="sheet-words">
           {words.map((w) => (

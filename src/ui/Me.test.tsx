@@ -104,6 +104,23 @@ describe('Me screen', () => {
     await click(el.querySelector('.sheet-x'))
     expect(el.querySelector('[role=dialog]')).toBeNull()
   })
+  it('the card of a met kanji shows its parts and memory hint; a kanji without one shows nothing extra', async () => {
+    const ws = [word('雰囲気', 'N3/B/C1', 1), word('食べる', 'N5/B/C1', 2)]
+    const progress: Progress = Object.fromEntries(ws.map((w) => [w.id, st(w, { box: 1 })]))
+    await mount(<Harness deck={ws} progress={progress} />)
+    const open = (k: string) =>
+      click(
+        [...el.querySelectorAll('button.kcard')].find((b) => b.textContent!.trim() === k) ?? null,
+      )
+    await open('雰')
+    await wait()
+    expect(el.querySelector('.sheet .hints')!.textContent).toContain('rain + 分 part')
+    await click(el.querySelector('.sheet-x'))
+    await open('食')
+    await wait()
+    expect(el.querySelector('.sheet')).not.toBeNull()
+    expect(el.querySelector('.sheet .hints')).toBeNull()
+  })
 
   it('settings persist in the stats blob', async () => {
     await mount(<Harness deck={[]} progress={{}} />)

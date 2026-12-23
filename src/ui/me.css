@@ -406,6 +406,13 @@ span.kcard {
   font-weight: 700;
   color: var(--shu-ink);
 }
+/* the card already shows the kanji large */
+.sheet .hint-k {
+  display: none;
+}
+.sheet .hints li {
+  grid-template-columns: 1fr;
+}
 .sheet-words li {
   padding: var(--s1) 0;
   border-bottom: 1px solid var(--line-soft);
