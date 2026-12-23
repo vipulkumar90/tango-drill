@@ -22,12 +22,3 @@ export function clearSession(me: Me): void {
   clearUserData(me.id)
   setStorageUser(null)
 }
-
-/** One-time offer: the admin's pre-account deck can seed an empty shared library. */
-export function canOfferMigration(
-  role: Me['role'],
-  serverWords: number,
-  legacyWords: number,
-): boolean {
-  return role === 'admin' && serverWords === 0 && legacyWords > 0
-}

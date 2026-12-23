@@ -10,7 +10,6 @@ const K = {
   deck: 'td-deck',
   progress: 'td-progress',
   queue: 'td-queue',
-  gone: 'td-gone',
   scope: 'td-scope',
   theme: 'td-theme',
   lang: 'td-lang',
@@ -125,17 +124,6 @@ export function loadDeck(): Word[] {
 }
 export function saveDeck(w: Word[]): boolean {
   return write(K.deck, w)
-}
-
-export function loadGone(): Record<string, string> {
-  const v = read(K.gone)
-  const out: Record<string, string> = {}
-  if (isObj(v))
-    for (const [id, t] of Object.entries(v)) if (str(t) && id !== '__proto__') out[id] = t
-  return out
-}
-export function saveGone(g: Record<string, string>): boolean {
-  return write(K.gone, g)
 }
 
 /** Chapters ticked for drilling; empty = whole deck. */

@@ -66,7 +66,6 @@ export function isSameSense(s: string, meaning: string): boolean {
 /** The first dictionary word written exactly like `kanji`. */
 export const dictWord = (kanji: string): DictWord | undefined =>
   dict?.words[byKanjiIdx.get(kanji)?.[0] ?? -1]
-export const hasDict = () => dict !== null
 /** Attach the precomputed neighbour table (rows follow dict word order). */
 export function setNeighbours(n: Neighbours | null) {
   nb = n && dict && n.words === dict.words.length ? n : null

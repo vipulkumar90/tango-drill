@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest'
-import { canOfferMigration, clearSession, initUser } from './account'
+import { clearSession, initUser } from './account'
 import { loadProgress, saveLib, saveProgress, saveQueue, setStorageUser } from './storage'
 import { applyAnswer, newState } from './session'
 import type { Me } from './api'
@@ -48,11 +48,5 @@ describe('per-user storage', () => {
     initUser(admin)
     expect(Object.keys(loadProgress())).toEqual([w.id])
     expect(localStorage.getItem('td-progress')).toBeNull()
-  })
-  it('offers the deck upload only to an admin with an empty server library', () => {
-    expect(canOfferMigration('admin', 0, 5)).toBe(true)
-    expect(canOfferMigration('admin', 3, 5)).toBe(false)
-    expect(canOfferMigration('user', 0, 5)).toBe(false)
-    expect(canOfferMigration('admin', 0, 0)).toBe(false)
   })
 })
