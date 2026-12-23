@@ -58,7 +58,7 @@ Look-alike options come from a precomputed table (`src/data/neighbours.bin`, top
 
 This app uses the JMdict/EDICT, KANJIDIC and KRADFILE files of the Electronic Dictionary Research and Development Group (https://www.edrdg.org), under CC BY-SA 4.0 (https://www.edrdg.org/edrdg/licence.html). Kanji phonetic and homonym additions by Uros O. (kanjium, https://github.com/mifunetoshiro/kanjium, CC BY-SA 4.0). KanjiVG by Ulrich Apel, CC BY-SA 3.0. The derived data is released under CC BY-SA 4.0, see `data/LICENSE-DATA.md`.
 
-Sound effects: five short CC0 sounds by Kenney (https://kenney.nl), picked via soundcn (https://github.com/kapishdima/soundcn, MIT), in `public/sounds/`. Fonts: Zen Kaku Gothic New and Dela Gothic One (SIL OFL), subset by `scripts/subset-fonts.py`; Yuji Boku (SIL OFL) for the mastery moment, cut by `scripts/brush-font.py`. The ink art is drawn by `scripts/ink-art.mjs`, the slate backdrop by `scripts/slate-art.py`.
+Sound effects: five short CC0 sounds by Kenney (https://kenney.nl), picked via soundcn (https://github.com/kapishdima/soundcn, MIT), in `public/sounds/`. Fonts: Zen Kaku Gothic New and Dela Gothic One (SIL OFL), subset by `scripts/subset-fonts.py`; Yuji Boku (SIL OFL) for the mastery moment, cut by `scripts/brush-font.py`. The ink art is drawn by `scripts/ink-art.mjs`, the slate and paper backdrops by `scripts/backdrop-art.py`.
 
 Rebuild with `node scripts/build-dict.mjs <raw folder>` (word list) and `node scripts/build-neighbours.mjs <raw folder with jm/ and kd/>` (neighbour table).
 

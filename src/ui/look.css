@@ -7,29 +7,33 @@
   --surface: #ffffff;
   --ink: #0f1214;
   --on-ink: #ffffff;
-  --muted: #4c545a;
+  --muted: #3f464c;
   --shu: #d4321a;
   --shu-ink: #b32a14;
   --paper-shadow: 0 2px 0 rgb(15 18 20 / 0.12), 0 18px 28px -20px rgb(15 18 20 / 0.55);
-  --backdrop: linear-gradient(155deg, #ffffff 0%, transparent 46%), url('./ink/washi.svg');
+  /* torn white paper with ink washes (scripts/backdrop-art.py) */
+  --scene: url('/bg/paper-tall.webp') center / cover no-repeat;
 }
 [data-look='ink'][data-theme='dark'] {
   --bg: #070b10;
   --surface: #101821;
   --ink: #f6f2ea;
   --on-ink: #0a0e13;
-  --muted: #9dabb6;
+  --muted: #a9b6c0;
   --shu: #ff5a2e;
   --on-shu: #160703;
   --shu-ink: #ff7d5a;
   --line: color-mix(in srgb, #a9c4d8 24%, transparent);
   --paper-shadow: inset 0 1px 0 rgb(190 215 235 / 0.16), 0 22px 40px -26px #000;
-  /* torn slate with embers in the cracks (scripts/slate-art.py); dimmed behind the questions */
-  --slate: url('/bg/slate-tall.webp') center / cover no-repeat;
+  /* torn slate with embers in the cracks (scripts/backdrop-art.py); dimmed behind the questions */
+  --scene: url('/bg/slate-tall.webp') center / cover no-repeat;
 }
 @media (min-width: 900px) {
+  [data-look='ink'][data-theme='light'] {
+    --scene: url('/bg/paper-wide.webp') center / cover no-repeat;
+  }
   [data-look='ink'][data-theme='dark'] {
-    --slate: url('/bg/slate-wide.webp') center / cover no-repeat;
+    --scene: url('/bg/slate-wide.webp') center / cover no-repeat;
   }
 }
 [data-look='ink'] body::before {
@@ -37,12 +41,12 @@
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: var(--backdrop);
+  background: var(--scene);
+  opacity: 0.45; /* calmer behind the questions than in the winning moment */
   pointer-events: none;
 }
 [data-look='ink'][data-theme='dark'] body::before {
-  background: var(--slate);
-  opacity: 0.4;
+  opacity: 0.32;
 }
 
 /* question card: a brushed ink line on paper, a lit edge in the dark */
@@ -163,14 +167,11 @@
     calc(env(safe-area-inset-bottom) + var(--s5));
   overflow: hidden;
   outline: none;
-  background: var(--backdrop), var(--bg);
+  background: var(--scene), var(--bg);
 }
 /* nothing behind the moment can be seen, read out or focused */
 .drill:has(> .win) > :not(.win) {
   visibility: hidden;
-}
-[data-theme='dark'] .win {
-  background: var(--slate), var(--bg);
 }
 /* the only light near the word comes from the seal */
 [data-theme='dark'] .win-seal {

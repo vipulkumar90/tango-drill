@@ -1,4 +1,4 @@
-// Draws the brush frames, slashes, ink splash and paper fibres of the Paper & Glow style into src/ui/ink/*.svg.
+// Draws the brush frames, slashes and ink splash of the Paper & Glow style into src/ui/ink/*.svg.
 // Plain paths instead of SVG filters: they look the same in every browser and cost a phone nothing. Same seed, same art.
 import { writeFileSync } from 'node:fs'
 let seed = 7
@@ -103,14 +103,3 @@ for (let i = 0; i < 46; i++) {
   drops += blob(140 + Math.cos(t) * d, 140 + Math.sin(t) * d, 0.8 + rnd() ** 3 * 6.5)
 }
 save('splash', 280, 280, `<path fill="#e2401f" d="${drops}"/>`)
-let fibres = ''
-for (let i = 0; i < 34; i++) {
-  const [x, y] = [rnd() * 340, rnd() * 340]
-  fibres += `M${f(x)} ${f(y)}q${f(jit(26))} ${f(jit(26))} ${f(jit(60))} ${f(jit(60))}`
-}
-save(
-  'washi',
-  340,
-  340,
-  `<path fill="none" stroke="#33453d" stroke-opacity=".13" stroke-width=".7" d="${fibres}"/>`,
-)
