@@ -314,6 +314,9 @@ describe('ink beasts', () => {
     expect(document.activeElement?.textContent).toBe('Continue')
     await act(async () => reveal()!.querySelector('button')!.click())
     expect(reveal()).toBeNull()
+    await act(async () => void (await new Promise((r) => requestAnimationFrame(r))))
+    expect(document.activeElement).toBe(el.querySelector('.options, .panel.empty .btn'))
+    expect(document.activeElement).not.toBeNull()
     // caught up: the end-of-sitting panel names the rank and the closest beast
     expect(el.querySelector('.rank-line')!.textContent).toContain('Rank E')
     expect(el.querySelector('.rank-line')!.textContent).toContain('Closest to joining you')
@@ -394,6 +397,11 @@ it('the status bar colour follows the chosen style', async () => {
   expect(meta.content).toBe('#070b10')
   await press('Paper')
   expect(meta.content).toBe('#f6f7f6')
+  // and when the app opens with a saved style, before anything is pressed
+  localStorage.setItem('td-theme', 'dark')
+  vi.resetModules()
+  await import('./prefs')
+  expect(meta.content).toBe('#070b10')
   css.remove()
   meta.remove()
 })

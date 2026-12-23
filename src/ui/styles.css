@@ -543,6 +543,9 @@ textarea {
   gap: var(--s4);
   align-content: start;
 }
+.options:focus {
+  outline: none; /* only focused by script, after a beast's moment closes */
+}
 .options {
   display: grid;
   gap: var(--s3);
@@ -1168,7 +1171,7 @@ mark {
   }
 }
 /* tablet: only the current tab keeps a visible label, the rest stay readable to screen readers */
-@media (min-width: 640px) and (max-width: 899px) {
+@media (min-width: 640px) and (max-width: 1023px) {
   .tab:not([aria-current='page']) span {
     position: absolute;
     width: 1px;

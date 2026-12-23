@@ -605,7 +605,14 @@ export function Main({
         <Reveal
           key={reveals.ids[0]}
           ach={reveals.ids[0]}
-          onClose={() => setReveals((r) => ({ ...r, ids: r.ids.slice(1) }))}
+          onClose={() => {
+            setReveals((r) => ({ ...r, ids: r.ids.slice(1) }))
+            // back to the question; the group, not an option, so a held Enter cannot answer it
+            if (reveals.ids.length === 1)
+              requestAnimationFrame(() =>
+                document.querySelector<HTMLElement>('.options, .panel.empty .btn')?.focus(),
+              )
+          }}
         />
       )}
       {lossAsk && (

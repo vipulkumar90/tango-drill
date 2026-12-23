@@ -212,7 +212,13 @@ function Options({
     refs.current[i]?.focus()
   }
   return (
-    <div className="options" role="radiogroup" aria-label={label} onKeyDown={onKeyDown}>
+    <div
+      className="options"
+      role="radiogroup"
+      tabIndex={-1}
+      aria-label={label}
+      onKeyDown={onKeyDown}
+    >
       {q.options.map((o, i) => {
         const state = !picked ? '' : o.correct ? 'right' : o.key === picked ? 'wrong' : 'dim'
         return (
