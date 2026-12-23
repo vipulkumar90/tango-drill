@@ -25,15 +25,15 @@
   --shu-ink: #ff7d5a;
   --line: color-mix(in srgb, #a9c4d8 24%, transparent);
   --paper-shadow: inset 0 1px 0 rgb(190 215 235 / 0.16), 0 22px 40px -26px #000;
-  /* torn slate with embers in the cracks (scripts/backdrop-art.py); dimmed behind the questions */
-  --scene: url('/bg/slate-tall.webp') center / cover no-repeat;
+  /* the ink world at night: mountains in mist, one vermilion moon (scripts/night-art.py) */
+  --scene: url('/bg/night-tall.webp') 72% 50% / cover no-repeat;
 }
 @media (min-width: 900px) {
   [data-look='ink'][data-theme='light'] {
     --scene: url('/bg/paper-wide.webp') center / cover no-repeat;
   }
   [data-look='ink'][data-theme='dark'] {
-    --scene: url('/bg/slate-wide.webp') center / cover no-repeat;
+    --scene: url('/bg/night-wide.webp') center / cover no-repeat;
   }
 }
 [data-look='ink'] body::before {
@@ -46,7 +46,7 @@
   pointer-events: none;
 }
 [data-look='ink'][data-theme='dark'] body::before {
-  opacity: 0.32;
+  opacity: 0.5; /* small text stays above 4.5:1 even over the moon and the mist */
 }
 
 /* question card: a brushed ink line on paper, a lit edge in the dark */
@@ -167,10 +167,16 @@
     calc(env(safe-area-inset-bottom) + var(--s5));
   overflow: hidden;
   outline: none;
-  background: var(--scene), var(--bg);
+  background: var(--scene, none), var(--bg);
+}
+/* full brightness for the moment, darker only where its text sits */
+[data-look='ink'][data-theme='dark'] .win {
+  background: linear-gradient(transparent 40%, rgb(7 11 16 / 0.85) 72%), var(--scene), var(--bg);
 }
 /* nothing behind the moment can be seen, read out or focused */
-.drill:has(> .win) > :not(.win) {
+body:has(.win) .bar,
+.drill:has(> .win) > :not(.win),
+:has(> .reveal) > :not(.reveal) {
   visibility: hidden;
 }
 /* the only light near the word comes from the seal */

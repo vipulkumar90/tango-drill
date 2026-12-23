@@ -1,3 +1,4 @@
+import { ACHIEVEMENTS } from './achievements'
 import { describe, expect, it } from 'vitest'
 import { buildMe, settle } from './me'
 import { blobOf, run, st, T, word } from './testkit'
@@ -23,7 +24,7 @@ describe('buildMe', () => {
       level: 1,
       today: { answers: 0, need: 10, done: false },
     })
-    expect(me.achievements).toHaveLength(15)
+    expect(me.achievements).toHaveLength(ACHIEVEMENTS.length)
     expect(me.achievements.every((a) => a.unlockedOn === null)).toBe(true)
   })
   it('today, xp and level from the blob', () => {

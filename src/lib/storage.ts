@@ -28,6 +28,7 @@ export function clearUserData(id: string): void {
       localStorage.removeItem(`${K[k]}-${id}`)
     localStorage.removeItem(`td-sync-${id}`)
     localStorage.removeItem(`td-stats-${id}`)
+    localStorage.removeItem(`td-wear-${id}`)
     localStorage.removeItem(LIB_KEY)
     localStorage.removeItem(SESSION_KEY)
     for (const k of ['td-dest-level', 'td-dest-book']) localStorage.removeItem(k) // last-used picker values
@@ -224,3 +225,10 @@ export function resetProgress(): void {
 export function exportCsv(w: Word[]): string {
   return toCsv(w)
 }
+
+/** Title and beast on show (per user, this device). */
+export function loadWear(): { title?: string; beast?: string } {
+  const v = read('td-wear' + uid)
+  return isObj(v) ? v : {} // only ever compared with known ids
+}
+export const saveWear = (w: { title?: string; beast?: string }) => write('td-wear' + uid, w)

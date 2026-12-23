@@ -98,6 +98,10 @@ h3 {
   font-size: var(--t-base);
   margin-top: var(--s5);
 }
+/* the first title in a card: the card's own padding is the space */
+h3:first-child {
+  margin-top: 0;
+}
 p {
   text-wrap: pretty;
 }
@@ -254,9 +258,14 @@ rt {
 }
 
 .panel {
+  width: 100%;
   max-width: 760px;
+  margin-inline: auto;
   display: grid;
   gap: var(--s3);
+}
+.panel + .panel {
+  margin-top: var(--s6);
 }
 .panel.empty {
   justify-items: start;
@@ -847,14 +856,15 @@ mark {
 /* Words */
 .stats {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
-  gap: var(--s4);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--s3);
   margin: var(--s3) 0 0;
   border-block: 1px solid var(--line);
   padding-block: var(--s4);
 }
 .stat {
   display: grid;
+  align-content: space-between; /* numbers line up when one label wraps */
   gap: 2px;
   padding: var(--s2) var(--s3);
   text-align: left;
@@ -864,6 +874,27 @@ mark {
   border: 1.5px solid transparent;
   border-radius: var(--r);
   cursor: pointer;
+}
+/* seven numbers: the total takes a double place until all fit in one row */
+.stat:first-child {
+  grid-column: span 2;
+}
+@media (min-width: 640px) {
+  .stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (min-width: 900px) {
+  .stats {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: var(--s1);
+  }
+  .stat:first-child {
+    grid-column: auto;
+  }
+  .stat {
+    padding: var(--s2);
+  }
 }
 .stat[aria-pressed='true'] {
   border-color: var(--ink);
@@ -881,9 +912,23 @@ mark {
 }
 .wfilter {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  grid-template-columns: repeat(
+    2,
+    minmax(0, 1fr)
+  ); /* phone: level on its own row, then book and chapter */
   gap: var(--s3);
   margin-top: var(--s4);
+}
+.wfilter > :nth-child(2) {
+  grid-column: 1 / -1;
+}
+@media (min-width: 640px) {
+  .wfilter {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .wfilter > :nth-child(2) {
+    grid-column: auto;
+  }
 }
 .wfilter input[type='search'] {
   grid-column: 1 / -1;

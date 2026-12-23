@@ -201,11 +201,20 @@ function Users({ meId }: { meId: string }) {
       <form className="row" onSubmit={create}>
         <label className="field inline">
           <span>{t('admin.newName')}</span>
-          <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
+          <input
+            className="lib-input"
+            value={name}
+            maxLength={40}
+            onChange={(e) => setName(e.target.value)}
+          />
         </label>
         <label className="field inline">
           <span>{t('admin.role')}</span>
-          <select value={role} onChange={(e) => setRole(e.target.value as api.Role)}>
+          <select
+            className="lib-input"
+            value={role}
+            onChange={(e) => setRole(e.target.value as api.Role)}
+          >
             <option value="user">{t('acct.role.user')}</option>
             <option value="admin">{t('acct.role.admin')}</option>
           </select>
@@ -248,7 +257,7 @@ function Audit() {
       <h2 id="audit-title">{t('admin.audit')}</h2>
       <label className="field inline">
         <span>{t('admin.filter')}</span>
-        <select value={filter} onChange={(e) => setFilter(e.target.value)}>
+        <select className="lib-input" value={filter} onChange={(e) => setFilter(e.target.value)}>
           <option value="">{t('admin.all')}</option>
           {ACTIONS.map((a) => (
             <option key={a}>{a}</option>

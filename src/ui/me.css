@@ -3,7 +3,6 @@
   display: grid;
   gap: var(--s4);
   grid-template-columns: minmax(0, 1fr);
-  align-items: start;
 }
 .me-card {
   background: var(--surface);
@@ -12,6 +11,7 @@
   box-shadow: var(--paper-shadow);
   padding: var(--s4);
   display: grid;
+  align-content: start; /* cards in a row share one height; the content stays at the top */
   gap: var(--s3);
   min-width: 0;
 }
@@ -264,6 +264,26 @@ i.st-mastered {
   color: var(--muted);
 }
 
+/* chapters on the way to their stamp */
+.me-chapters li {
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--s1) var(--s3);
+}
+.me-chapters .track {
+  grid-column: 1 / -1;
+}
+@media (min-width: 640px) {
+  .me-chapters li {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 5rem;
+  }
+  .me-chapters .track {
+    grid-area: 1 / 2;
+  }
+  .me-chapters .n {
+    text-align: end;
+  }
+}
+
 /* weak words */
 .me-weak li {
   display: grid;
@@ -427,9 +447,6 @@ span.kcard {
 }
 
 /* stamps */
-.me-art {
-  width: min(180px, 60%);
-}
 .me-stamps {
   display: flex;
   flex-wrap: wrap;
@@ -460,8 +477,18 @@ span.kcard {
 /* achievements */
 .me-ach {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr)); /* 18 of them: 2, 3 or 6 across leaves no gap */
   gap: var(--s2);
+}
+@media (min-width: 640px) {
+  .me-ach {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1100px) {
+  .me-ach {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 .me-ach li {
   display: flex;
@@ -475,6 +502,10 @@ span.kcard {
 .me-ach small {
   display: block;
   color: var(--muted);
+}
+.me-ach li > :last-child {
+  flex: 1;
+  min-width: 0;
 }
 .me-ach .got {
   border-color: var(--ok);

@@ -334,6 +334,7 @@ export const en = {
   'me.close': 'Close',
   'me.stamps': 'Chapter stamps',
   'me.stampsNone': 'Know every word in a chapter to earn its stamp.',
+  'me.stampsNext': 'Closest to a stamp',
   'me.ach': 'Achievements',
   'me.achCount': '{a} of {b}',
   'me.settings': 'Settings',
@@ -383,6 +384,63 @@ export const en = {
   'ach.first_known_card': 'A kanji card reaches Known',
   'ach.cards_25': 'Meet 25 kanji',
   'ach.comeback': 'Come back after a break',
+  'need.answers': 'answers',
+  'need.correct': 'right answers',
+  'need.doneDays': 'days with the goal met',
+  'need.bestStreak': 'days in a row',
+  'need.comebacks': 'return after a break',
+  'need.mastered': 'words mastered',
+  'need.stamps': 'chapters completed',
+  'need.cardsKnown': 'kanji cards at Known',
+  'need.cardsSeen': 'kanji met',
+  'need.level': 'levels',
+  'need.alone': 'words read without help',
+  'need.bosses': 'boss words beaten',
+  'rank.title': 'Rank {r}',
+  'rank.next': 'For rank {r}',
+  'rank.top': 'Highest rank reached',
+  'rank.wear': 'Title on show',
+  'rank.up': 'You are now rank {r}',
+  'beast.title': 'Ink beasts',
+  'beast.note': 'Each one joins you for something you really did. Tap one to walk with it.',
+  'beast.next': 'Closest to joining you',
+  'rank.gives': 'New title: {t}',
+  'beast.joined': 'A new beast joins you',
+  'beast.go': 'Continue',
+  'beast.sparrow': 'Sparrow',
+  'beast.fox': 'Fox',
+  'beast.snake': 'Snake',
+  'beast.carp': 'Carp',
+  'beast.crane': 'Crane',
+  'beast.wolf': 'Wolf',
+  'beast.bear': 'Bear',
+  'beast.hawk': 'Hawk',
+  'beast.tiger': 'Tiger',
+  'beast.turtle': 'Turtle',
+  'beast.phoenix': 'Phoenix',
+  'beast.dragon': 'Dragon',
+  'title.rank_e': 'The Nameless',
+  'title.rank_d': 'Chaser of Letters',
+  'title.comeback': 'The Unbroken',
+  'title.boss_10': 'Boss Breaker',
+  'title.rank_c': 'Kanji Hunter',
+  'title.streak_30': 'The Unstopping',
+  'title.rank_b': 'Swordsman of Words',
+  'title.mastered_100': 'Master of a Hundred Words',
+  'title.streak_100': 'Hundred-Day Pilgrim',
+  'title.boss_50': 'Bane of Bosses',
+  'title.rank_a': 'Guardian of Books',
+  'title.rank_s': 'Ruler of Word Spirits',
+  'drill.levelUp': 'Level {n}',
+  'app.reload': 'This page did not load. Try again',
+  'ach.boss_1': 'Beat your first boss word',
+  'ach.boss_10': 'Beat 10 boss words',
+  'ach.boss_50': 'Beat 50 boss words',
+  'ach.rank_d': 'Reach rank D',
+  'ach.rank_c': 'Reach rank C',
+  'ach.rank_b': 'Reach rank B',
+  'ach.rank_a': 'Reach rank A',
+  'ach.rank_s': 'Reach rank S',
 }
 
 export type Key = keyof typeof en
@@ -719,6 +777,7 @@ export const ja: Record<Key, string> = {
   'me.close': '閉じる',
   'me.stamps': '章のスタンプ',
   'me.stampsNone': '章の単語をすべて覚えると、スタンプがもらえます。',
+  'me.stampsNext': 'もうすぐもらえるスタンプ',
   'me.ach': '実績',
   'me.achCount': '{a} / {b}',
   'me.settings': '設定',
@@ -764,37 +823,64 @@ export const ja: Record<Key, string> = {
   'ach.first_known_card': '漢字カードが「覚えた」に到達',
   'ach.cards_25': '25個の漢字に出会う',
   'ach.comeback': '休んだあとに復帰',
+  'need.answers': '回答',
+  'need.correct': '正解',
+  'need.doneDays': '日、目標を達成',
+  'need.bestStreak': '日連続',
+  'need.comebacks': '回、休みのあとに復帰',
+  'need.mastered': '語が定着',
+  'need.stamps': '章を完了',
+  'need.cardsKnown': '枚の漢字カードが「覚えた」',
+  'need.cardsSeen': '字の漢字に出会う',
+  'need.level': 'レベル',
+  'need.alone': '語をヒントなしで読める',
+  'need.bosses': '体の強敵を攻略',
+  'rank.title': 'ランク{r}',
+  'rank.next': 'ランク{r}の条件',
+  'rank.top': '最高ランクに到達',
+  'rank.wear': '表示する称号',
+  'rank.up': 'ランク{r}に昇格',
+  'beast.title': '墨の獣',
+  'beast.note': '実際にやりとげたことに応えて仲間になります。タップすると一緒に歩きます。',
+  'beast.next': 'もうすぐ仲間になる獣',
+  'rank.gives': '新しい称号：{t}',
+  'beast.joined': '新しい仲間',
+  'beast.go': '続ける',
+  'beast.sparrow': '雀',
+  'beast.fox': '狐',
+  'beast.snake': '蛇',
+  'beast.carp': '鯉',
+  'beast.crane': '鶴',
+  'beast.wolf': '狼',
+  'beast.bear': '熊',
+  'beast.hawk': '鷹',
+  'beast.tiger': '虎',
+  'beast.turtle': '亀',
+  'beast.phoenix': '鳳凰',
+  'beast.dragon': '竜',
+  'title.rank_e': 'ランクEの称号',
+  'title.rank_d': 'ランクDの称号',
+  'title.comeback': '復帰の称号',
+  'title.boss_10': '強敵10体の称号',
+  'title.rank_c': 'ランクCの称号',
+  'title.streak_30': '30日連続の称号',
+  'title.rank_b': 'ランクBの称号',
+  'title.mastered_100': '100語定着の称号',
+  'title.streak_100': '100日連続の称号',
+  'title.boss_50': '強敵50体の称号',
+  'title.rank_a': 'ランクAの称号',
+  'title.rank_s': 'ランクSの称号',
+  'drill.levelUp': 'レベル{n}',
+  'app.reload': '読み込めませんでした。もう一度試す',
+  'ach.boss_1': '初めて強敵の単語に勝つ',
+  'ach.boss_10': '強敵の単語10語に勝つ',
+  'ach.boss_50': '強敵の単語50語に勝つ',
+  'ach.rank_d': 'ランクDに到達',
+  'ach.rank_c': 'ランクCに到達',
+  'ach.rank_b': 'ランクBに到達',
+  'ach.rank_a': 'ランクAに到達',
+  'ach.rank_s': 'ランクSに到達',
 }
-
-export const CHATGPT_PROMPT = `I will send you a photo of a Japanese textbook vocabulary page. Make a vocabulary list from it and return a TSV table inside a single code block.
-
-Which words to take:
-- If the page prints its target words in bold, take every bold word and only those, also from shaded or starred rows. If nothing is bold, take every vocabulary entry.
-- One row can hold several words, e.g. 私立／国立 or 確かめる・確認する, or a list that fits an empty box. Each word gets its own line.
-- Match each word with its own English translation; the translations are often printed in a separate column in the same order.
-- Skip a word you cannot read clearly rather than guessing.
-
-Columns, separated by a TAB character:
-1. The word with its kanji. Verbs and adjectives in dictionary form with okurigana (増える, not 増). For a noun + する, write only the noun (受験, not 受験する). If the word has no kanji, repeat the kana.
-2. The reading in hiragana only, also for katakana words.
-3. A short English meaning. Separate two meanings with a semicolon.
-4. One Japanese example sentence that you write yourself.
-
-The example sentence:
-- The phrases in the book are only fragments: do not copy them. Write a full sentence that a Japanese person would really say or write in daily life, school or work.
-- Easy but natural: one clear situation, about 15 to 35 characters, and apart from the word itself only N4 to N3 vocabulary.
-- Build it with an N3 grammar pattern and use many different ones over the list, for example ～ようにする、～ようになる、～ことにする、～ために、～せいで、～おかげで、～ばかり、～たびに、～ところだ、～はずだ、～わけではない、～かもしれない、～とおりに、～によって、～として、～について、～てしまう、～ておく、～ば～ほど、～らしい、～そうだ. Do not use the same pattern more than twice. If a pattern sounds forced with a word, choose another one: natural always wins.
-- Mix polite (です・ます) and plain sentences.
-- Write the word exactly as in column 1, once. So choose a pattern that takes the dictionary form of a verb or adjective (続けるようにする, 続けるために), not 続けて or 続けた. A noun + する may be conjugated: 受験した is fine.
-- The app replaces the word with a blank, so the rest of the sentence must make clear which word fits. None of the word's kanji may appear anywhere else in the sentence, not even in a different word (for 医学部 avoid 医者 and 学ぶ), and neither may its reading. No other kanji may touch the word: write 毎日の努力, not 毎日努力, and never a longer word such as 受験生 for 受験.
-
-Lines should look like this:
-約束\tやくそく\tpromise; appointment\t約束を忘れたせいで、友達を怒らせてしまった。
-続ける\tつづける\tto continue\t健康のために、運動を続けるようにしている。
-珍しい\tめずらしい\trare; unusual\tこの町で雪が降るのは珍しいそうです。
-
-Before you answer, check every line without writing about it: is the reading right, is the sentence natural, is the word in it exactly once, does any of its kanji appear a second time?
-Inside a column use no commas (,), tabs or pipes; Japanese 、 is fine. No header row, no numbering, no blank lines. Output only the code block.`
 
 export type TFn = (key: Key, vars?: Record<string, string | number>) => string
 

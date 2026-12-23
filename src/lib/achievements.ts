@@ -1,24 +1,5 @@
 import type { DayKey, StatsBlob } from './stats-types'
 
-/** Exactly 15. (The contract text lists 16 items; the 3-day streak was dropped, 7/30/100 remain.) */
-export const ACHIEVEMENTS = [
-  'first_answer',
-  'first_goal',
-  'streak_7',
-  'streak_30',
-  'streak_100',
-  'correct_50',
-  'correct_500',
-  'correct_2000',
-  'first_mastered',
-  'mastered_10',
-  'mastered_100',
-  'first_stamp',
-  'first_known_card',
-  'cards_25',
-  'comeback',
-] as const
-export type AchId = (typeof ACHIEVEMENTS)[number]
 export interface AchCtx {
   answers: number
   correct: number
@@ -29,25 +10,58 @@ export interface AchCtx {
   stamps: number
   cardsKnown: number // cards at Known or Mastered
   cardsSeen: number // cards at Seen or above
+  level: number
+  alone: number // kanji words read without help
+  bosses: number // boss words (5+ misses) that are now read without help
 }
-const RULES: Record<AchId, (c: AchCtx) => boolean> = {
-  first_answer: (c) => c.answers >= 1,
-  first_goal: (c) => c.doneDays >= 1,
-  streak_7: (c) => c.bestStreak >= 7,
-  streak_30: (c) => c.bestStreak >= 30,
-  streak_100: (c) => c.bestStreak >= 100,
-  correct_50: (c) => c.correct >= 50,
-  correct_500: (c) => c.correct >= 500,
-  correct_2000: (c) => c.correct >= 2000,
-  first_mastered: (c) => c.mastered >= 1,
-  mastered_10: (c) => c.mastered >= 10,
-  mastered_100: (c) => c.mastered >= 100,
-  first_stamp: (c) => c.stamps >= 1,
-  first_known_card: (c) => c.cardsKnown >= 1,
-  cards_25: (c) => c.cardsSeen >= 25,
-  comeback: (c) => c.comebacks >= 1,
+export type Metric = keyof AchCtx
+/** What each achievement needs. The stats blob holds 30 ids at most (client and Worker): never grow past that.
+ *  Ranks need a level and words read without help, so answering a lot is not enough on its own. */
+const NEEDS = {
+  first_answer: { answers: 1 },
+  first_goal: { doneDays: 1 },
+  streak_7: { bestStreak: 7 },
+  streak_30: { bestStreak: 30 },
+  streak_100: { bestStreak: 100 },
+  correct_50: { correct: 50 },
+  correct_500: { correct: 500 },
+  correct_2000: { correct: 2000 },
+  first_mastered: { mastered: 1 },
+  mastered_10: { mastered: 10 },
+  mastered_100: { mastered: 100 },
+  first_stamp: { stamps: 1 },
+  first_known_card: { cardsKnown: 1 },
+  cards_25: { cardsSeen: 25 },
+  comeback: { comebacks: 1 },
+  boss_1: { bosses: 1 },
+  boss_10: { bosses: 10 },
+  boss_50: { bosses: 50 },
+  rank_d: { level: 5, alone: 10 },
+  rank_c: { level: 10, alone: 30 },
+  rank_b: { level: 18, alone: 100 },
+  rank_a: { level: 28, alone: 300 },
+  rank_s: { level: 40, alone: 800 },
+} satisfies Record<string, Partial<AchCtx>>
+export type AchId = keyof typeof NEEDS
+export const ACHIEVEMENTS = Object.keys(NEEDS) as AchId[]
+
+export interface Need {
+  metric: Metric
+  have: number // never above `want`
+  want: number
 }
-export const evaluate = (ctx: AchCtx): AchId[] => ACHIEVEMENTS.filter((id) => RULES[id](ctx))
+export const needsOf = (id: AchId, c: AchCtx): Need[] =>
+  (Object.entries(NEEDS[id]) as [Metric, number][]).map(([metric, want]) => ({
+    metric,
+    have: Math.min(c[metric], want),
+    want,
+  }))
+/** 0..1: how far the slowest requirement is. */
+export const closeness = (id: AchId, c: AchCtx) =>
+  Math.min(...needsOf(id, c).map((n) => n.have / n.want))
+
+export const evaluate = (ctx: AchCtx): AchId[] =>
+  ACHIEVEMENTS.filter((id) => needsOf(id, ctx).every((n) => n.have >= n.want))
 /** Unlocks are permanent: record today's date for new ones, never remove old ones. */
 export function recordAch(blob: StatsBlob, ctx: AchCtx, today: DayKey): StatsBlob {
   const fresh = evaluate(ctx).filter((id) => !(id in blob.ach))

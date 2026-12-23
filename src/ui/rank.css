@@ -1,0 +1,191 @@
+/* Rank card, ink beasts and their full-screen moment. The art is black ink on transparent. */
+@font-face {
+  font-family: 'Yuji Boku';
+  src: url('/fonts/brush-15.woff2') format('woff2');
+  font-display: swap;
+  unicode-range: U+72D0, U+9DF9, U+9CF3, U+51F0;
+}
+.beast-art {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+[data-theme='dark'] .beast-art {
+  filter: invert(1);
+}
+.status {
+  grid-template-columns: minmax(110px, 180px) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s4);
+}
+.status-main {
+  display: grid;
+  gap: var(--s2);
+}
+.status-rank {
+  font-family: var(--display);
+  font-size: clamp(3.4rem, 15vw, 5.4rem);
+  line-height: 0.95;
+  color: var(--shu);
+}
+.status-title {
+  font-family: 'Yuji Boku', var(--display);
+  font-size: clamp(1.35rem, 6vw, 1.9rem);
+  line-height: 1.25;
+}
+.status-xp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s1) var(--s3);
+}
+.status-xp .me-bar {
+  flex: 1 0 100%;
+}
+.status-next {
+  grid-column: 1 / -1;
+  display: grid;
+  gap: var(--s2);
+}
+.status-pick {
+  display: grid;
+  gap: var(--s1);
+  margin-top: var(--s2);
+}
+.need {
+  display: block;
+  font-size: var(--t-sm);
+  line-height: 1.45;
+}
+.need-n {
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.need i {
+  display: block;
+  height: 5px;
+  margin-top: 3px;
+  border-radius: var(--pill);
+  background: var(--line);
+  overflow: hidden;
+}
+.need b {
+  display: block;
+  height: 100%;
+  background: var(--ink);
+}
+.need.done b {
+  background: var(--ok);
+}
+.beasts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)); /* 12 beasts: 2, 4 or 6 across leaves no gap */
+  gap: var(--s3);
+}
+.beasts li {
+  display: grid;
+  align-content: start;
+}
+.beast {
+  display: grid;
+  gap: var(--s2);
+  align-content: start;
+  width: 100%;
+  padding: var(--s3);
+  border: 1.5px solid var(--line);
+  border-radius: var(--r);
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: center;
+}
+button.beast {
+  cursor: pointer;
+}
+button.beast[aria-pressed='true'] {
+  border-color: var(--shu);
+}
+.beast.locked {
+  border-style: dashed;
+  text-align: start;
+}
+/* a shape in the fog: you can guess it, not see it */
+.beast.locked .beast-art {
+  opacity: 0.26;
+  filter: blur(7px);
+}
+[data-theme='dark'] .beast.locked .beast-art {
+  filter: invert(1) blur(7px);
+}
+.beast-name {
+  display: grid;
+  justify-items: center;
+  line-height: 1.3;
+}
+.beast-name ruby {
+  font-family: 'Yuji Boku', var(--display);
+  font-size: var(--t-xl);
+}
+.beast-name rt {
+  font-family: var(--text);
+  font-size: var(--t-sm);
+}
+/* in Japanese the name is already there */
+[lang='ja'] .beast-name > span {
+  display: none;
+}
+.rank-line {
+  display: grid;
+  gap: var(--s2);
+  justify-items: center;
+  text-align: center;
+  width: min(100%, 340px);
+  margin-inline: auto;
+}
+.rank-line .beast-art {
+  width: 170px;
+}
+.rank-next {
+  width: 100%;
+  text-align: start;
+}
+.reveal > .beast-art {
+  align-self: center;
+  justify-self: center;
+  width: min(92%, 480px);
+}
+.reveal .beast-name ruby {
+  font-size: clamp(2.6rem, 12vw, 4rem);
+}
+.reveal-rank {
+  font-family: var(--display);
+  font-size: var(--t-xl);
+  color: var(--shu-ink);
+}
+@keyframes beast-in {
+  from {
+    opacity: 0;
+    transform: scale(1.12);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .reveal > .beast-art {
+    animation: beast-in 620ms 120ms var(--ease-out) both;
+  }
+}
+@media (min-width: 640px) {
+  .beasts {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (min-width: 900px) {
+  .beasts {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .status {
+    grid-template-columns: 200px minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .status-next {
+    grid-column: auto;
+  }
+}

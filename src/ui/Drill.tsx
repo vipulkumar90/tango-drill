@@ -59,6 +59,10 @@ interface Props {
   newDone?: number
   /** Library-wide count of kanji words read without help, shown once nothing is due. */
   alone?: ReadAloneStats
+  /** Shown above the caught-up text: rank and what is closest. */
+  badge?: React.ReactNode
+  /** Called when the learner moves on to the next question. */
+  onNext?: () => void
   /** Subset drill (weak words): the queue is kept in memory so the normal rounds are untouched. */
   ephemeral?: boolean
 }
@@ -298,6 +302,8 @@ export function Drill({
   newDone,
   alone,
   ephemeral,
+  badge,
+  onNext,
 }: Props) {
   const t = useT()
   const ink = useLook()[0] === 'ink'
@@ -354,6 +360,7 @@ export function Drill({
     patch({ retry: cur.retry.find((o) => o.key === key)?.correct ? 'done' : undefined })
   }
   const next = (o: { queue?: Queue; ahead?: boolean } = {}) => {
+    onNext?.()
     try {
       const q0 = o.queue ?? queue
       const d = draw(deck, progress, q0, { newDone, ahead: o.ahead ?? ahead, noCap: ephemeral })
@@ -375,6 +382,7 @@ export function Drill({
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || !cur) return
+      if (document.querySelector('.reveal')) return // a new beast covers the question
       const el = e.target as HTMLElement
       if (el.closest?.('textarea,input,select')) return
       // a focused button (e.g. Next) handles Enter/Space itself: avoid advancing twice
@@ -409,7 +417,7 @@ export function Drill({
     const c = queueCounts(progress, queue, now(), newDone)
     return (
       <section className="panel empty" aria-labelledby="idle-title">
-        <StampBook />
+        {badge ?? <StampBook />}
         <h2 id="idle-title">{t('drill.caughtUp')}</h2>
         {alone && <ReadAlone r={alone} />}
         <p>{t('drill.caughtUpNote')}</p>

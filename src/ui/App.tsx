@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
+import {
+  lazy,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ComponentType,
+} from 'react'
 import { settle } from '../lib/me'
 import { readAlone, recordAnswer } from '../lib/stats'
 import { dayKey, goalNeed } from '../lib/streak'
@@ -20,10 +29,12 @@ import {
   saveScope,
 } from '../lib/storage'
 import { inScope } from '../lib/tree'
-import { Deck } from './Deck'
 import { Drill } from './Drill'
 import { Words } from './Words'
 import { Me } from './Me'
+import { RankLine, Reveal } from './Rank'
+import { beastFor } from '../lib/rank'
+import type { AchId } from '../lib/achievements'
 import { Seal } from './Seal'
 import { useStatsSync } from './useStatsSync'
 import type { Key } from './i18n'
@@ -94,7 +105,23 @@ export function App() {
   )
 }
 
-type Toast = { id: string; ach?: string }
+function LoadFailed() {
+  const t = useT()
+  return (
+    <button className="btn" onClick={() => location.reload()}>
+      {t('app.reload')}
+    </button>
+  )
+}
+// admins only, so learners never download it
+const Deck = lazy(() =>
+  import('./Deck').then(
+    (m) => ({ default: m.Deck }),
+    () => ({ default: LoadFailed as unknown as typeof import('./Deck').Deck }),
+  ),
+)
+
+type Toast = { id: string; ach?: string; level?: number }
 /** Goal stamp and achievement toasts: one live region, gone after a few seconds. */
 function Toasts({ items, clear }: { items: Toast[]; clear: () => void }) {
   const t = useT()
@@ -107,7 +134,12 @@ function Toasts({ items, clear }: { items: Toast[]; clear: () => void }) {
     <div className="toasts" role="status" aria-live="polite">
       {items.map((x) => (
         <p className="toast" key={x.id} onClick={clear}>
-          {x.ach ? (
+          {x.level ? (
+            <>
+              <Icon name="tick" size={22} />
+              {t('drill.levelUp', { n: x.level })}
+            </>
+          ) : x.ach ? (
             <>
               <Icon name="tick" size={22} />
               {t('drill.unlocked', { name: t(`ach.${x.ach}` as Key) })}
@@ -176,6 +208,8 @@ export function Main({
     [deck, progress, stats.blob],
   )
   const [toasts, setToasts] = useState<Toast[]>([])
+  // beasts earned by an answer; shown when the learner moves on, never over the feedback
+  const [reveals, setReveals] = useState<{ ids: AchId[]; open: boolean }>({ ids: [], open: false })
   const clearToasts = useCallback(() => setToasts([]), [])
   const soundOn = stats.blob.settings.sound
   const { update: updateStats, blob: statsBlob } = stats
@@ -193,15 +227,20 @@ export function Main({
     const s = settle(deck, { ...progress, [after.id]: after }, next, new Date())
     updateStats(() => s.blob)
     setToday(dayKey(Date.now()))
-    const fresh = Object.keys(s.blob.ach).filter((k) => !(k in statsBlob.ach))
+    const earned = Object.keys(s.blob.ach).filter((k) => !(k in statsBlob.ach)) as AchId[]
+    const beasts = earned.filter(beastFor)
+    if (beasts.length) setReveals((r) => ({ ids: [...r.ids, ...beasts], open: false }))
+    const fresh = earned.filter((k) => !beastFor(k))
     const goal = s.streak.doneToday && !doneToday
-    if (fresh.length || goal) {
+    const level = s.xp.level > settled.xp.level ? s.xp.level : 0
+    if (fresh.length || goal || level) {
       setToasts((x) => [
         ...x,
         ...(goal ? [{ id: `goal-${today}` }] : []),
+        ...(level ? [{ id: `l-${level}`, level }] : []),
         ...fresh.map((ach) => ({ id: `a-${ach}`, ach })),
       ])
-      playSound(goal ? 'stamp' : 'unlock', soundOn)
+      playSound(goal ? 'stamp' : level ? 'level' : 'unlock', soundOn)
     }
   }
   const goalInfo = (() => {
@@ -507,6 +546,8 @@ export function Main({
                 sentence={statsBlob.settings.sentence}
                 sound={soundOn}
                 ephemeral={!!focus}
+                badge={<RankLine ach={settled.blob.ach} ctx={settled.ctx} />}
+                onNext={() => setReveals((r) => (r.ids.length ? { ...r, open: true } : r))}
               />
             )}
           </>
@@ -541,7 +582,9 @@ export function Main({
         )}
         {shown === 'deck' && (
           <AdminOnly role={role}>
-            <Deck deck={deck} setDeck={setDeck} onDone={() => setScreen('drill')} />
+            <Suspense>
+              <Deck deck={deck} setDeck={setDeck} onDone={() => setScreen('drill')} />
+            </Suspense>
           </AdminOnly>
         )}
         {shown === 'admin' && (
@@ -557,6 +600,13 @@ export function Main({
         )}
       </main>
       <Toasts items={toasts} clear={clearToasts} />
+      {reveals.ids[0] && (reveals.open || shown !== 'drill') && (
+        <Reveal
+          key={reveals.ids[0]}
+          ach={reveals.ids[0]}
+          onClose={() => setReveals((r) => ({ ...r, ids: r.ids.slice(1) }))}
+        />
+      )}
       {lossAsk && (
         <ConfirmDialog
           title={t('acct.lossTitle')}

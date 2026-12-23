@@ -7,6 +7,7 @@ import { Login } from './Login'
 import { ConfirmDialog } from './ConfirmDialog'
 import { ApiError } from '../lib/api'
 import { SAMPLE_DECK } from '../data/sample'
+import { st } from '../lib/testkit'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 globalThis.matchMedia ??= (() => ({ matches: false })) as unknown as typeof matchMedia
@@ -14,7 +15,11 @@ globalThis.matchMedia ??= (() => ({ matches: false })) as unknown as typeof matc
 const json = (status: number, body?: unknown) =>
   new Response(body === undefined ? null : JSON.stringify(body), { status })
 /** Routes by path; `me` null = signed out. */
-function server(me: { id: string; name: string; role: string } | null, words = SAMPLE_DECK) {
+function server(
+  me: { id: string; name: string; role: string } | null,
+  words = SAMPLE_DECK,
+  progress = {},
+) {
   const calls: string[] = []
   vi.stubGlobal(
     'fetch',
@@ -24,7 +29,7 @@ function server(me: { id: string; name: string; role: string } | null, words = S
       if (url === '/api/auth/login') return json(200, { id: 'u1', name: 'Kid', role: 'user' })
       if (url === '/api/auth/logout') return json(204)
       if (url === '/api/library') return json(200, { version: 1, words })
-      if (url === '/api/progress') return json(200, { progress: {} })
+      if (url === '/api/progress') return json(200, { progress })
       if (url === '/api/stats') return json(200, { v: 1, daily: {}, settings: null })
       return json(404)
     }),
@@ -268,5 +273,78 @@ describe('style: Paper, Glow or Normal', () => {
     expect([html.look, html.theme]).toEqual(['plain', 'light'])
     expect(toggle()).not.toBeNull()
     await press('Paper')
+  })
+})
+
+describe('ink beasts', () => {
+  const w = SAMPLE_DECK.find((x) => x.kanji === '雰囲気')!
+  const past = new Date(Date.now() - 864e5 * 2).toISOString()
+  const later = new Date(Date.now() + 864e5 * 90).toISOString()
+  /** Everything rests except one word that is one right answer away from being read without help. */
+  const almost = (miss: number) => ({
+    ...Object.fromEntries(
+      SAMPLE_DECK.map((x) => [
+        x.id,
+        st(x, { box: 2, seen: 9, ivl: 3, dueAt: later, lastAt: past }),
+      ]),
+    ),
+    [w.id]: st(w, { box: 2, seen: 9, ivl: 3, streak: 2, miss, dueAt: past, lastAt: past }),
+  })
+  const answerRight = async () => {
+    const o = [...el.querySelectorAll<HTMLElement>('.option')].find((x) =>
+      [w.kanji, w.reading, w.meaning].some((s) =>
+        x.querySelector('.face')!.textContent!.includes(s),
+      ),
+    )!
+    await act(async () => o.click())
+    await settle()
+  }
+  const reveal = () => el.querySelector('.reveal')
+
+  it('beating a boss word brings the snake, after the learner moves on and only once', async () => {
+    server({ id: 'u1', name: 'Kid', role: 'user' }, SAMPLE_DECK, almost(5))
+    await mount(<App />)
+    document.body.append(el)
+    await answerRight()
+    expect(el.querySelector('.win')).not.toBeNull() // the word's own moment first
+    expect(reveal()).toBeNull()
+    await act(async () => el.querySelector<HTMLElement>('.win-next')!.click())
+    await settle()
+    expect(reveal()!.textContent).toContain('Snake')
+    expect(document.activeElement?.textContent).toBe('Continue')
+    await act(async () => reveal()!.querySelector('button')!.click())
+    expect(reveal()).toBeNull()
+    // caught up: the end-of-sitting panel names the rank and the closest beast
+    expect(el.querySelector('.rank-line')!.textContent).toContain('Rank E')
+    expect(el.querySelector('.rank-line')!.textContent).toContain('Closest to joining you')
+    el.remove()
+  })
+
+  it('an ordinary word brings nothing', async () => {
+    server({ id: 'u1', name: 'Kid', role: 'user' }, SAMPLE_DECK, almost(4))
+    await mount(<App />)
+    await answerRight()
+    await act(async () => el.querySelector<HTMLElement>('.win-next')!.click())
+    await settle()
+    expect(reveal()).toBeNull()
+  })
+
+  it('things earned long ago join quietly; the chosen beast is remembered', async () => {
+    server({ id: 'u1', name: 'Kid', role: 'user' }, SAMPLE_DECK, {
+      [w.id]: st(w, { box: 2, seen: 9, miss: 7, furigana: false, streak: 3 }),
+    })
+    await mount(<App />)
+    await act(async () =>
+      [...el.querySelectorAll<HTMLElement>('.tab')]
+        .find((b) => b.textContent!.includes('Me'))!
+        .click(),
+    )
+    await settle()
+    expect(reveal()).toBeNull()
+    expect(el.querySelectorAll('button.beast')).toHaveLength(1)
+    expect(el.querySelectorAll('.beast.locked')).toHaveLength(11)
+    expect(el.querySelector('.beasts')!.textContent).not.toContain('Dragon') // a surprise
+    await act(async () => el.querySelector<HTMLElement>('button.beast')!.click())
+    expect(JSON.parse(localStorage.getItem('td-wear-u1')!)).toEqual({ beast: 'snake' })
   })
 })

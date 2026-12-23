@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { clozeOf } from '../lib/cloze'
 import { parseDeck } from '../lib/parse'
-import { CHATGPT_PROMPT } from './i18n'
+import { CHATGPT_PROMPT } from './prompt'
 import { createRoot } from 'react-dom/client'
 import { act } from 'react'
 import { Deck } from './Deck'

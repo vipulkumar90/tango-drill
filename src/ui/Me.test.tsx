@@ -72,8 +72,8 @@ describe('Me screen', () => {
     expect(txt).toContain('Nothing due yet')
     expect(txt).toContain('Know every word in a chapter')
     expect(txt).not.toContain('NaN')
-    expect(el.querySelectorAll('.me-ach li')).toHaveLength(15)
-    expect(el.querySelectorAll('.me-ach .lock')).toHaveLength(15)
+    expect(el.querySelectorAll('.me-ach li')).toHaveLength(18)
+    expect(el.querySelectorAll('.me-ach .lock')).toHaveLength(18)
     expect(el.textContent).toContain('Change PIN')
   })
 

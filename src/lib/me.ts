@@ -7,6 +7,8 @@ import {
   isLeech,
   stageCounts,
   isMastered,
+  readAlone,
+  BOSS_MISSES,
 } from './stats'
 import { dayXp, levelOf } from './xp'
 import { dayKey, goalNeed, streakInfo, type Now, type StreakInfo } from './streak'
@@ -21,7 +23,13 @@ export function settle(
   progress: Progress,
   blob: StatsBlob,
   now: Now,
-): { blob: StatsBlob; cards: Card[]; streak: StreakInfo } {
+): {
+  blob: StatsBlob
+  cards: Card[]
+  streak: StreakInfo
+  ctx: AchCtx
+  xp: ReturnType<typeof levelOf>
+} {
   const today = dayKey(now)
   const streak = streakInfo(blob, today)
   let b = blob
@@ -32,6 +40,9 @@ export function settle(
     b = { ...b, stamps: { ...b.stamps, ...Object.fromEntries(stamps.map((c) => [c.path, today])) } }
   const cards = deriveCards(library, progress)
   const days = Object.values(b.daily)
+  const done = new Set(streak.done)
+  const xp = levelOf(Object.entries(b.daily).reduce((a, [k, d]) => a + dayXp(d, done.has(k)), 0))
+  const alone = readAlone(library, progress).n
   const ctx: AchCtx = {
     answers: days.reduce((a, d) => a + d.n, 0),
     correct: days.reduce((a, d) => a + d.c, 0),
@@ -42,9 +53,15 @@ export function settle(
     stamps: Object.keys(b.stamps).length,
     cardsKnown: cards.filter((c) => tierAtLeast(c, 'known')).length,
     cardsSeen: cards.filter((c) => tierAtLeast(c, 'seen')).length,
+    level: xp.level,
+    alone,
+    bosses: library.filter((w) => {
+      const s = progress[w.id]
+      return !!s && !s.furigana && s.miss >= BOSS_MISSES
+    }).length,
   }
   b = recordAch(b, ctx, today)
-  return { blob: b, cards, streak }
+  return { blob: b, cards, streak, ctx, xp }
 }
 
 export interface InsightKey {
@@ -59,13 +76,11 @@ export function buildMe(
   now: Now,
   kanji: KanjiTable = {},
 ) {
-  const { blob, cards: bare, streak } = settle(library, progress, blob0, now)
+  const { blob, cards: bare, streak, ctx, xp } = settle(library, progress, blob0, now)
   const today = dayKey(now)
   const st = blob.daily[today] ?? { n: 0, c: 0, s: 0 }
   const { goal, goalUnit } = blob.settings
   const need = goalNeed(goal, streak.comeback)
-  const done = new Set(streak.done)
-  const xp = levelOf(Object.entries(blob.daily).reduce((a, [k, d]) => a + dayXp(d, done.has(k)), 0))
   const stage = stageCounts(library, progress, now)
   const forecast = forecast7(progress, now)
   const byId = new Map(library.map((w) => [w.id, w]))
@@ -142,6 +157,7 @@ export function buildMe(
     insights: ins.slice(0, 3),
     insightKeys: keys.slice(0, 3),
     streak,
+    ctx,
     xp,
     level: xp.level,
     today: {
@@ -156,6 +172,7 @@ export function buildMe(
     },
     cards,
     stamps: blob.stamps,
+    ach: blob.ach,
     achievements: ACHIEVEMENTS.map((id: AchId) => ({ id, unlockedOn: blob.ach[id] ?? null })),
   }
 }

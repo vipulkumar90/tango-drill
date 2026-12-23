@@ -12,13 +12,14 @@ import { withSettings } from '../lib/settings'
 import type { Settings, StatsBlob } from '../lib/stats-types'
 import type { Progress, Word } from '../lib/types'
 import { ReadAlone } from './ReadAlone'
-import { readAlone } from '../lib/stats'
+import { needsOf } from '../lib/achievements'
+import { chapterProgress, readAlone } from '../lib/stats'
 import { Ruby } from './Face'
 import { Hints } from './Hints'
 import { useT, type Key } from './i18n'
 import { Icon } from './icons'
 import { useLang, useLook, useTheme } from './prefs'
-import { StampBook } from './Seal'
+import { NeedLine, Status } from './Rank'
 import './me.css'
 
 interface Props {
@@ -270,8 +271,14 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
   const maxF = Math.max(1, ...fc)
   const total = deck.length
   const cardsKnown = cards.filter((c) => c.tier === 'known' || c.tier === 'mastered').length
-  const unlocked = me.achievements.filter((a) => a.unlockedOn).length
+  // ranks have their own card at the top
+  const achs = me.achievements.filter((a) => !a.id.startsWith('rank_'))
+  const unlocked = achs.filter((a) => a.unlockedOn).length
   const stamps = Object.entries(me.stamps).sort((a, b) => (a[1] < b[1] ? 1 : -1))
+  const chapters = chapterProgress(deck, progress)
+    .filter((c) => !(c.path in me.stamps))
+    .sort((a, b) => b.known / b.total - a.known / a.total)
+    .slice(0, 3)
   const day = (i: number) =>
     new Date(t0 + i * 864e5).toLocaleDateString(lang, { weekday: 'narrow' })
 
@@ -289,6 +296,8 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
       <h2 id="me-title" className="sr-only">
         {t('me.title')}
       </h2>
+
+      <Status ach={me.ach} ctx={me.ctx} xp={xp} />
 
       <div className="me-card me-hero">
         <div
@@ -311,22 +320,6 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
           {streak.freezes > 0 && (
             <p className="muted small">{t('me.freeze', { n: streak.freezes })}</p>
           )}
-          <p className="me-level">
-            <strong>{t('me.level', { n: me.level })}</strong>
-            <span className="muted small">
-              {t('me.xp', { a: xp.xp - xp.from, b: xp.to - xp.from })}
-            </span>
-          </p>
-          <div
-            className="me-bar"
-            role="progressbar"
-            aria-valuemin={0}
-            aria-valuemax={xp.to - xp.from}
-            aria-valuenow={xp.xp - xp.from}
-            aria-label={t('me.level', { n: me.level })}
-          >
-            <i style={{ width: `${((xp.xp - xp.from) / (xp.to - xp.from)) * 100}%` }} />
-          </div>
         </div>
         {fresh && (
           <div className="me-invite">
@@ -421,7 +414,7 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
         )}
       </div>
 
-      <div className="me-card">
+      <div className={total > 0 ? 'me-card' : 'me-card me-wide'}>
         <h3>{t('me.weak')}</h3>
         {me.leeches.length ? (
           <>
@@ -501,9 +494,10 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
         )}
       </div>
 
-      <div className="me-card">
+      <div className="me-card me-wide">
         <h3>{t('me.stamps')}</h3>
-        {stamps.length ? (
+        <p className="muted small">{t('me.stampsNone')}</p>
+        {stamps.length > 0 && (
           <ul className="me-stamps">
             {stamps.map(([path, d]) => (
               <li key={path} title={`${path} · ${d}`}>
@@ -514,10 +508,23 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
               </li>
             ))}
           </ul>
-        ) : (
+        )}
+        {chapters.length > 0 && (
           <>
-            <StampBook className="me-art" />
-            <p className="muted">{t('me.stampsNone')}</p>
+            <h4>{t('me.stampsNext')}</h4>
+            <ul className="me-cover me-chapters">
+              {chapters.map((c) => (
+                <li key={c.path}>
+                  <span>{c.path.split('/').slice(-2).join(' · ')}</span>
+                  <span className="n">
+                    {c.known}/{c.total}
+                  </span>
+                  <span className="track" aria-hidden="true">
+                    <i className="k" style={{ width: `${(c.known / c.total) * 100}%` }} />
+                  </span>
+                </li>
+              ))}
+            </ul>
           </>
         )}
       </div>
@@ -525,17 +532,23 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
       <div className="me-card me-wide">
         <h3>
           {t('me.ach')}{' '}
-          <span className="muted small">
-            {t('me.achCount', { a: unlocked, b: me.achievements.length })}
-          </span>
+          <span className="muted small">{t('me.achCount', { a: unlocked, b: achs.length })}</span>
         </h3>
         <ul className="me-ach">
-          {me.achievements.map((a) => (
+          {achs.map((a) => (
             <li key={a.id} className={a.unlockedOn ? 'got' : 'lock'}>
               <Icon name={a.unlockedOn ? 'tick' : 'stamp'} size={20} />
               <span>
                 {t(`ach.${a.id}` as Key)}
-                <small>{a.unlockedOn ?? <span className="sr-only">{t('me.tier.new')}</span>}</small>
+                {a.unlockedOn && <small>{a.unlockedOn}</small>}
+                {!a.unlockedOn && (
+                  <>
+                    <span className="sr-only">{t('me.tier.new')}</span>
+                    {needsOf(a.id, me.ctx).map((n) => (
+                      <NeedLine key={n.metric} n={n} bare />
+                    ))}
+                  </>
+                )}
               </span>
             </li>
           ))}

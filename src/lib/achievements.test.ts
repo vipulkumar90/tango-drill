@@ -12,6 +12,9 @@ const zero: AchCtx = {
   stamps: 0,
   cardsKnown: 0,
   cardsSeen: 0,
+  level: 0,
+  alone: 0,
+  bosses: 0,
 }
 // [id, ctx just below (no unlock), ctx at the threshold (unlock)]
 const rows: [AchId, Partial<AchCtx>, Partial<AchCtx>][] = [
@@ -30,10 +33,19 @@ const rows: [AchId, Partial<AchCtx>, Partial<AchCtx>][] = [
   ['first_known_card', { cardsSeen: 40 }, { cardsKnown: 1 }],
   ['cards_25', { cardsSeen: 24 }, { cardsSeen: 25 }],
   ['comeback', {}, { comebacks: 1 }],
+  ['boss_1', {}, { bosses: 1 }],
+  ['boss_10', { bosses: 9 }, { bosses: 10 }],
+  ['boss_50', { bosses: 49 }, { bosses: 50 }],
+  // a rank needs both: a high level alone (grinding) or many words alone is not enough
+  ['rank_d', { level: 50, alone: 9 }, { level: 5, alone: 10 }],
+  ['rank_c', { level: 9, alone: 900 }, { level: 10, alone: 30 }],
+  ['rank_b', { level: 50, alone: 99 }, { level: 18, alone: 100 }],
+  ['rank_a', { level: 27, alone: 900 }, { level: 28, alone: 300 }],
+  ['rank_s', { level: 50, alone: 799 }, { level: 40, alone: 800 }],
 ]
 describe('achievements', () => {
-  it('exactly 15 and every one has a row', () => {
-    expect(ACHIEVEMENTS).toHaveLength(15)
+  it('fits the 30 ids the Worker stores, and every one has a row', () => {
+    expect(ACHIEVEMENTS.length).toBeLessThanOrEqual(30)
     expect(rows.map((r) => r[0]).sort()).toEqual([...ACHIEVEMENTS].sort())
   })
   it.each(rows)('%s: locked below, unlocked at threshold', (id, below, at) => {
