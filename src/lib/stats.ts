@@ -54,7 +54,11 @@ export function readAlone(library: Word[], p: Progress): ReadAloneStats {
   const round = [10, 25, 50].find((m) => m > n) ?? (Math.floor(n / 100) + 1) * 100
   const target = Math.min(round, total)
   const by = new Map<string, Word[]>()
-  for (const w of words) by.set(pathOf(w), [...(by.get(pathOf(w)) ?? []), w])
+  for (const w of words) {
+    const ws = by.get(pathOf(w))
+    if (ws) ws.push(w)
+    else by.set(pathOf(w), [w])
+  }
   let next: NonNullable<ReadAloneStats['next']> = { left: target - n, target }
   for (const [path, ws] of by) {
     const done = ws.filter(reads).length

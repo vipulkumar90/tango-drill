@@ -7,7 +7,7 @@ export interface Snapshot {
   /** id -> ISO time the word was deleted; lets deletions sync. Omitted when empty. */
   gone?: Record<string, string>
 }
-export const MAX_BYTES = 1_000_000
+export const MAX_BYTES = 8_000_000 // a full 20,000-word library is about 3.3 MB
 const MAX_WORDS = 20_000 // = the Worker's MAX_LIB_WORDS: a client must load everything the server accepts
 const MAX_STR = 1_000
 const MAX_TAGS = 20
@@ -124,7 +124,7 @@ export function parseSnapshot(v: unknown): Snapshot | null {
   }
 }
 
-/** Parse backup file text (1 MB cap). */
+/** Parse backup file text (MAX_BYTES cap). */
 export function parseBackupText(text: string): Snapshot | null {
   if (text.length > MAX_BYTES) return null
   try {

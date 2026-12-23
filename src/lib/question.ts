@@ -1,4 +1,5 @@
 import { englishDistractors, kanjiDistractors, readingDistractors } from './distractors'
+import { glossOverlap } from './distractors/english'
 import { isKana, madeUpKana } from './distractors/madeup'
 import { LOOKALIKE } from './distractors/lookalike'
 import { lev, shuffle } from './distractors/util'
@@ -26,6 +27,8 @@ export function buildQuestion(
   rng: Rng,
 ): Question {
   const others = deck.filter((x) => x.id !== w.id)
+  // for a question that shows only the meaning: a deck word with the same meaning would be a second right answer
+  const otherSense = others.filter((o) => !glossOverlap(w.meaning, o.meaning))
   const N = 6
   let prompt: Face
   let correct: Face
@@ -84,7 +87,7 @@ export function buildQuestion(
       const script = /[ァ-ヶ]/.test(w.kanji)
       const real = [
         ...real2,
-        ...others.filter(
+        ...otherSense.filter(
           (o) =>
             isKana(o.kanji) && /[ァ-ヶ]/.test(o.kanji) === script && lev(o.kanji, w.kanji) <= 2,
         ),
@@ -106,7 +109,7 @@ export function buildQuestion(
         const rsim = 1 - lev(o.reading, w.reading) / Math.max(o.reading.length, w.reading.length, 1)
         return shared * 2 + (rsim > 0.4 ? rsim : 0) + rng() * 0.1
       }
-      const deckHits: Hit[] = others
+      const deckHits: Hit[] = otherSense
         .filter((o) => o.kanji !== w.kanji)
         .map((o) => [o, near(o)] as const)
         .sort((x, y) => y[1] - x[1])

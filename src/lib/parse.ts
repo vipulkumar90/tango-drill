@@ -4,6 +4,8 @@ import { cleanTags, joinPath, SEP } from './tree'
 const HEADER_RE = /kanji|hiragana|reading|english|meaning|漢字|ひらがな|読み|意味/i
 const KANA_RE = /[\u3041-\u3096\u30a1-\u30f6]/
 const HIRA_RE = /[\u3041-\u3096]/
+/** A cell that can be a reading: kana without any kanji. */
+const isReading = (s = '') => KANA_RE.test(s) && !/[\u4e00-\u9fff]/.test(s)
 
 /** Katakana -> hiragana (prolonged sound mark and everything else untouched). */
 export function toHiragana(s: string): string {
@@ -43,7 +45,7 @@ function splitFields(line: string, delim: string): string[] {
 type Col = 'kanji' | 'reading' | 'meaning' | 'sentence' | 'level' | 'book' | 'chapter' | 'tags'
 const COLS: [Col, RegExp][] = [
   ['kanji', /^(kanji|漢字|word|単語)$/i],
-  ['reading', /^(hiragana|reading|ひらがな|読み|よみ)$/i],
+  ['reading', /^(hiragana|reading|ひらがな|かな|ふりがな|よみがな|読み|よみ|よみかた)$/i],
   ['meaning', /^(english|meaning|意味)$/i],
   ['sentence', /^(sentence|example|例文)$/i],
   ['level', /^(level|レベル)$/i],
@@ -51,12 +53,35 @@ const COLS: [Col, RegExp][] = [
   ['chapter', /^(chapter|chap|章|課)$/i],
   ['tags', /^(tags?|タグ)$/i],
 ]
+const colOf = (cell = '') => COLS.find(([, rx]) => rx.test(cell.trim()))?.[0]
+const DELIMS = ['\t', '|', ',']
+/** The delimiter that gives the most rows with a reading in column 2, so a `|` inside a sentence does not turn a comma
+ *  file into a pipe table. Files with another column order fall back to the first delimiter that occurs. */
+function findDelim(lines: string[]): string {
+  const score = (d: string) =>
+    lines.filter((l) => {
+      const f = splitFields(l, d)
+      // a word that still holds another delimiter was not split at the right places
+      return f.length >= 3 && isReading(f[1]) && !/[\t|,]/.test(f[0]!)
+    }).length
+  const [best, n] = DELIMS.map((d) => [d, score(d)] as const).reduce((a, b) =>
+    b[1] > a[1] ? b : a,
+  )
+  return n ? best : (DELIMS.find((d) => lines.some((l) => l.includes(d))) ?? ',')
+}
+/** 読書 / どくしょ / reading is a word, not a header: with a reading in column 2, two different columns must be named
+ *  (漢字 / かな / 意味). 意味 / いみ / meaning names the same column twice. */
+function isHeader(line: string, cells: string[]): boolean {
+  if (!isReading(cells[1])) return HEADER_RE.test(line)
+  return new Set(cells.slice(0, 3).map(colOf).filter(Boolean)).size > 1
+}
+
 /** Column index per name from a header row, only when it names a level/book/chapter/tags column. */
 function namedColumns(header: string[]): Partial<Record<Col, number>> | null {
   const idx: Partial<Record<Col, number>> = {}
   header.forEach((h, i) => {
-    const c = COLS.find(([, rx]) => rx.test(h.trim()))
-    if (c && idx[c[0]] === undefined) idx[c[0]] = i
+    const c = colOf(h)
+    if (c && idx[c] === undefined) idx[c] = i
   })
   const extra = idx.level ?? idx.book ?? idx.chapter ?? idx.tags
   return extra === undefined ? null : idx
@@ -78,12 +103,20 @@ export function parseDeck(text: string): ParseResult {
     if (line.trim()) rows.push({ n: idx + 1, raw, line })
   })
 
-  const joined = rows.map((r) => r.line).join('\n')
-  const delim = joined.includes('\t') ? '\t' : joined.includes('|') ? '|' : ','
+  const delim = findDelim(rows.map((r) => r.line))
+  /** A line using another delimiter than the rest: try the others before giving up. */
+  const split = (line: string): { f: string[]; d: string } => {
+    for (const d of [delim, ...DELIMS.filter((x) => x !== delim && line.includes(x))]) {
+      const f = splitFields(line, d)
+      if (f.length >= 3) return { f, d }
+    }
+    return { f: splitFields(line, delim), d: delim }
+  }
 
   let named: Partial<Record<Col, number>> | null = null
-  if (rows.length && HEADER_RE.test(rows[0]!.line)) {
-    named = namedColumns(splitFields(rows[0]!.line, delim))
+  const head = rows[0] && split(rows[0].line).f
+  if (head && isHeader(rows[0]!.line, head)) {
+    named = namedColumns(head)
     rows.shift()
   }
 
@@ -92,20 +125,7 @@ export function parseDeck(text: string): ParseResult {
   const seen = new Set<string>()
   for (const { n, raw, line } of rows) {
     const err = (reason: string) => errors.push({ line: n, raw, reason })
-    let d = delim
-    let f = splitFields(line, d)
-    if (f.length < 3) {
-      // a line using another delimiter than the first one: try the others before giving up
-      for (const alt of ['\t', '|', ',']) {
-        if (alt === delim || !line.includes(alt)) continue
-        const g = splitFields(line, alt)
-        if (g.length >= 3) {
-          f = g
-          d = alt
-          break
-        }
-      }
-    }
+    const { f, d } = split(line)
     if (f.length < 3) {
       err('fewer than 3 columns')
       continue

@@ -205,3 +205,29 @@ describe('ending shape does not give the answer away', () => {
     expect(new Set(q.options.map((o) => o.kanji)).size).toBe(4)
   })
 })
+
+describe('two deck words with one meaning', () => {
+  it('kind C never offers the other one as a wrong answer', () => {
+    const mk = (kanji: string, reading: string, meaning: string): Word => ({
+      id: `${kanji}|${reading}`,
+      kanji,
+      reading,
+      meaning,
+      sentence: '',
+    })
+    const pairs = [
+      [mk('歯磨き', 'はみがき', 'toothbrushing'), mk('歯みがき', 'はみがき', 'toothbrushing')],
+      [mk('きれい', 'きれい', 'pretty'), mk('きれえ', 'きれえ', 'pretty')],
+    ] as const
+    for (const [a, b] of pairs)
+      for (const d of [
+        [a, b],
+        [a, b, ...deck],
+      ])
+        for (let i = 0; i < 20; i++) {
+          const q = buildQuestion(a, d, 'C', false, seeded(i))
+          expect(q.options).toHaveLength(4)
+          expect(q.options.map((o) => o.kanji)).not.toContain(b.kanji)
+        }
+  })
+})

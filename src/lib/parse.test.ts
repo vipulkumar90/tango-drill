@@ -74,3 +74,34 @@ describe('parseDeck mixed delimiters', () => {
     expect(r.errors[0]!.reason).toBe('fewer than 3 columns')
   })
 })
+
+describe('first row and delimiter', () => {
+  const words = (text: string) => parseDeck(text).words.map((w) => [w.kanji, w.reading, w.meaning])
+  it.each([
+    ['読書\tどくしょ\treading', ['読書', 'どくしょ', 'reading']],
+    ['意味\tいみ\tmeaning', ['意味', 'いみ', 'meaning']],
+    ['漢字,かんじ,kanji', ['漢字', 'かんじ', 'kanji']],
+    ['単語,たんご,word', ['単語', 'たんご', 'word']],
+    ['本,ほん,book', ['本', 'ほん', 'book']],
+    ['読み\tよみ\treading', ['読み', 'よみ', 'reading']],
+  ])('keeps a first word whose text looks like a header: %s', (text, word) => {
+    expect(words(text)).toEqual([word])
+  })
+  it.each([
+    'kanji\thiragana\tenglish\tsentence',
+    '漢字\tひらがな\t意味\t例文',
+    '単語\t読み方\t意味',
+    '漢字\tふりがな\t意味',
+    '漢字\tかな\t意味',
+    '漢字\tヨミガナ\t意味',
+    'Kanji (word)\tHiragana reading\tEnglish meaning',
+  ])('still skips a header: %s', (head) => {
+    expect(words(head + '\n猫\tねこ\tcat')).toEqual([['猫', 'ねこ', 'cat']])
+  })
+  it('a pipe or tab inside a sentence does not change the delimiter; exports survive the round trip', () => {
+    expect(words('猫,ねこ,cat,あ|い|う')).toEqual([['猫', 'ねこ', 'cat']])
+    const w = { id: '猫|ねこ', kanji: '猫', reading: 'ねこ', meaning: 'cat', sentence: 'あ|い|う' }
+    expect(parseDeck(toCsv([w])).words).toEqual([w])
+    expect(words('猫|ねこ|cat, kitty, feline')).toEqual([['猫', 'ねこ', 'cat, kitty, feline']])
+  })
+})

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { WordState } from './types'
-import { parseBackupText, parseSnapshot } from './backup'
+import { MAX_BYTES, parseBackupText, parseSnapshot } from './backup'
 import { mergeDeck, mergeProgress } from './sync'
 
 const st = (id: string, lastAt: string, seen: number): WordState => ({
@@ -52,7 +52,7 @@ describe('sync lib', () => {
     const ok = { deck: [w('a')], progress: { a: st('a', '1', 1) } }
     expect(parseSnapshot(ok)?.deck).toHaveLength(1)
     expect(parseBackupText(JSON.stringify(ok))).toBeTruthy()
-    expect(parseBackupText('x'.repeat(1_000_001))).toBeNull()
+    expect(parseBackupText('x'.repeat(MAX_BYTES + 1))).toBeNull()
     expect(parseBackupText('{')).toBeNull()
     expect(parseSnapshot({ ...ok, extra: 1 })).toBeNull()
     expect(parseSnapshot({ deck: [], progress: { a: { ...st('a', '1', 1), box: 9 } } })).toBeNull()
@@ -104,5 +104,20 @@ describe('delta push', () => {
         () => true,
       ),
     ).toBe(true)
+  })
+})
+
+describe('chunk size', () => {
+  it('2,000 long Japanese ids are split below the 512 kB server cap, in order, none lost', () => {
+    const p: Progress = {}
+    for (let i = 0; i < 2000; i++) {
+      const id = `経験値${i}|けいけんちけいけんちけいけんちけいけんち${i}`
+      p[id] = ent(id, new Date(1.8e12 + i * 1000).toISOString())
+    }
+    const parts = chunkByLastAt(p)
+    expect(parts.length).toBeGreaterThan(1)
+    for (const progress of parts)
+      expect(new TextEncoder().encode(JSON.stringify({ progress })).length).toBeLessThan(512_000)
+    expect(parts.flatMap((x) => Object.keys(x))).toEqual(Object.keys(p))
   })
 })
