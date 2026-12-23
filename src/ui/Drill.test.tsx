@@ -5,7 +5,7 @@ import { Drill } from './Drill'
 import { useLook, type Look } from './prefs'
 import { SAMPLE_DECK } from '../data/sample'
 import { applyAnswer, buildProgress, kindFor } from '../lib/session'
-import type { Progress, QuestionKind, WordState } from '../lib/types'
+import type { Progress, QuestionKind, Word, WordState } from '../lib/types'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 let root: Root | undefined
@@ -234,5 +234,29 @@ describe('Paper & Glow', () => {
     await pick(true, word.kanji)
     expect(win()).toBeNull()
     expect(el.textContent).toContain('3 in a row without help')
+  })
+  it('a kana-only word has no kanji to win: no moment', async () => {
+    const kana: Word = { ...word, id: 'さっぱり|さっぱり', kanji: 'さっぱり', reading: 'さっぱり' }
+    const past = '2026-01-01T00:00:00.000Z'
+    const p = buildProgress([kana], {}, past)
+    p[kana.id] = { ...applyAnswer(p[kana.id]!, true, past), streak: 2, miss: 6, dueAt: past }
+    el = document.createElement('div')
+    document.body.append(el)
+    root = createRoot(el)
+    await act(async () =>
+      root!.render(
+        <Drill
+          deck={[kana, ...SAMPLE_DECK]}
+          progress={{ ...buildProgress(SAMPLE_DECK, {}, past), ...p }}
+          setProgress={() => {}}
+          onDeck={() => {}}
+          sound={false}
+        />,
+      ),
+    )
+    expect(el.querySelector('.boss')).toBeNull()
+    for (const o of el.querySelectorAll<HTMLElement>('.option')) await click(o)
+    expect(el.querySelector('.verdict')).not.toBeNull()
+    expect(win()).toBeNull()
   })
 })

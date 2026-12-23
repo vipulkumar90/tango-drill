@@ -326,6 +326,7 @@ export function Drill({
   const { cur, err, queue } = session
   const sum = useMemo(() => summary(deck, progress), [deck, progress])
 
+  const asked = deck.find((w) => w.id === cur?.q.wordId)
   const answer = (key: string) => {
     if (!cur || cur.picked) return
     const opt = cur.q.options.find((o) => o.key === key)
@@ -336,7 +337,7 @@ export function Drill({
     if (!ephemeral) saveQueue(queue)
     onAnswer?.(opt.correct, lastRef.current, after)
     lastRef.current = Date.now()
-    const won = ink && cur.st.furigana && !after.furigana
+    const won = ink && cur.st.furigana && !after.furigana && hasKanji(asked?.kanji ?? '')
     playSound(won ? 'stamp' : opt.correct ? 'correct' : 'wrong', sound)
     setStats((s) => ({
       n: s.n + 1,
@@ -365,9 +366,7 @@ export function Drill({
 
   // one right answer away from winning the word: fetch the brush letters now, so the moment does not wait for them
   const almost =
-    ink && cur?.st.furigana && cur.st.streak === FURIGANA_OFF_STREAK - 1
-      ? (deck.find((w) => w.id === cur.q.wordId)?.kanji ?? '')
-      : ''
+    ink && cur?.st.furigana && cur.st.streak === FURIGANA_OFF_STREAK - 1 ? (asked?.kanji ?? '') : ''
   useEffect(() => {
     if (almost) document.fonts?.load("1em 'Yuji Boku'", almost + '読').catch(() => {})
   }, [almost])
@@ -444,7 +443,7 @@ export function Drill({
     )
 
   const { q, st, picked, after, peek, helped, retry } = cur
-  const word = deck.find((w) => w.id === q.wordId)
+  const word = asked
   // kana-only words never show furigana, so the "x of 3 to drop furigana" tracker would mean nothing
   const isKanjiWord = !!word && hasKanji(word.kanji)
   const pickedOpt = q.options.find((o) => o.key === picked)
@@ -656,7 +655,7 @@ export function Drill({
           )}
         </div>
       </div>
-      {ink && change === 'off' && word && !cur.winSeen && (
+      {ink && change === 'off' && isKanjiWord && !cur.winSeen && (
         <Win
           word={word}
           boss={boss ? st.miss : 0}

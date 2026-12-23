@@ -3,7 +3,7 @@
 @import './ink/brush.css';
 
 [data-look='ink'][data-theme='light'] {
-  --bg: #eef2ee;
+  --bg: #f6f7f6;
   --surface: #ffffff;
   --ink: #0f1214;
   --on-ink: #ffffff;
@@ -70,6 +70,8 @@
 [data-look='ink'] .option.right {
   background: var(--wash-ok);
   border-color: var(--ok);
+}
+[data-look='ink'][data-theme='dark'] .option.right {
   box-shadow: 0 0 26px -4px color-mix(in srgb, var(--ok) 60%, transparent);
 }
 [data-look='ink'] .option.wrong {
@@ -84,10 +86,15 @@
   border-radius: 3px;
 }
 
+[data-look='ink'] .prompt:not(.boss) .blank {
+  border-color: var(--muted);
+}
+
 /* boss word: missed five times or more and still not read without help */
 [data-look='ink'] .prompt.boss {
   border-color: transparent;
   padding-top: calc(var(--s5) + var(--s3));
+  padding-inline: max(18px, 5.5%); /* the frame's inner line moves in as the card gets wider */
   margin-top: var(--s2);
 }
 [data-look='ink'] .prompt.boss::before {
@@ -156,7 +163,9 @@
     radial-gradient(60% 34% at 62% 56%, rgb(255 90 46 / 0.4), transparent 72%), var(--backdrop);
 }
 .win-word {
-  --size: min(calc(62dvh / var(--n)), 46vw, 15rem);
+  /* the height left above the text block, shared by the letters */
+  --size: min(calc((100dvh - 21rem) / var(--n) / 1.05), 46vw, 15rem);
+  --seal: clamp(56px, calc(var(--size) * 0.56), 92px);
   position: relative;
   place-self: center;
   display: grid;
@@ -179,10 +188,10 @@
 .win-seal {
   position: absolute;
   z-index: 1;
-  right: -58px;
-  bottom: -30px;
-  width: 92px;
-  height: 92px;
+  right: calc(var(--seal) * -0.63);
+  bottom: calc(var(--seal) * -0.33);
+  width: var(--seal);
+  height: var(--seal);
   display: grid;
   place-items: center;
   border: 5px solid var(--shu);
@@ -191,7 +200,7 @@
   outline-offset: -9px;
   background: var(--shu);
   color: var(--on-shu);
-  font-size: 60px;
+  font-size: calc(var(--seal) * 0.65);
   font-weight: 400;
   line-height: 1;
   text-shadow: none;
@@ -294,7 +303,7 @@
     animation: win-splash 260ms 640ms var(--ease-out) both;
   }
   .win-text {
-    animation: win-in 260ms 760ms ease-out both;
+    animation: win-in 240ms 660ms ease-out both;
   }
   .win-boss::before {
     animation: cut 220ms 240ms ease-in both;
