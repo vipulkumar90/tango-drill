@@ -7,7 +7,7 @@ try {
   var l = localStorage.getItem('td-lang')
   if (l) document.documentElement.lang = l
 } catch (e) {}
-// Right after a deploy a build file can be missing for a moment and the page would stay blank: try again, 3 times at most.
+// Right after a deploy a build file can be missing for a moment and the page would stay blank: try again for about a minute.
 addEventListener(
   'error',
   function (e) {
@@ -16,11 +16,12 @@ addEventListener(
     try {
       var n = JSON.parse(sessionStorage.getItem('td-retry') || '[0,0]')
       if (Date.now() - n[1] > 120000) n[0] = 0
-      if (n[0] >= 3) return
+      var wait = [3000, 10000, 20000, 30000][n[0]]
+      if (!wait) return
       sessionStorage.setItem('td-retry', JSON.stringify([n[0] + 1, Date.now()]))
       setTimeout(function () {
         location.reload()
-      }, 2500)
+      }, wait)
     } catch (e) {}
   },
   true,

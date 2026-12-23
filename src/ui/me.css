@@ -20,6 +20,7 @@
   font-weight: 700;
 }
 .me-card h4 {
+  margin: 0;
   font-size: var(--t-sm);
   color: var(--muted);
 }

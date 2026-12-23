@@ -339,7 +339,7 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
         )}
       </div>
 
-      <div className="me-card">
+      <div className={total > 0 ? 'me-card' : 'me-card me-wide'}>
         <h3>{t('me.forecast')}</h3>
         {fc.some((n) => n > 0) ? (
           <div
@@ -386,7 +386,7 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
         </div>
       )}
 
-      <div className="me-card">
+      <div className="me-card me-wide">
         <h3>{t('me.cover')}</h3>
         {me.coverageByLevel.length ? (
           <>
@@ -414,7 +414,7 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
         )}
       </div>
 
-      <div className={total > 0 ? 'me-card' : 'me-card me-wide'}>
+      <div className="me-card me-wide">
         <h3>{t('me.weak')}</h3>
         {me.leeches.length ? (
           <>

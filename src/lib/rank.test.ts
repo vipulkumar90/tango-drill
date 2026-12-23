@@ -26,6 +26,7 @@ describe('ranks, titles and beasts', () => {
     for (const b of BEASTS) {
       expect(ACHIEVEMENTS).toContain(b.ach)
       expect(existsSync(`public/beasts/${b.id}.webp`), b.id).toBe(true)
+      expect(existsSync(`public/beasts/${b.id}-l.webp`), b.id).toBe(true)
     }
     for (const t of TITLES.slice(1)) expect(ACHIEVEMENTS).toContain(t.id)
   })

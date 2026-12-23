@@ -10,9 +10,6 @@
   width: 100%;
   height: auto;
 }
-[data-theme='dark'] .beast-art {
-  filter: invert(1);
-}
 .status {
   grid-template-columns: minmax(110px, 180px) minmax(0, 1fr);
   align-items: center;
@@ -110,12 +107,10 @@ button.beast[aria-pressed='true'] {
   text-align: start;
 }
 /* a shape in the fog: you can guess it, not see it */
-.beast.locked .beast-art {
+.beast.locked .beast-art,
+.beast-art.fog {
   opacity: 0.26;
   filter: blur(7px);
-}
-[data-theme='dark'] .beast.locked .beast-art {
-  filter: invert(1) blur(7px);
 }
 .beast-name {
   display: grid;

@@ -1,4 +1,4 @@
-"""Cuts the painted sheets of ink beasts into square masks (alpha = how much ink), so CSS can give them any colour.
+"""Cuts the painted sheets of ink beasts into squares with a clear background: dark ink for light styles, pale ink (-l) for dark ones.
 
 python scripts/beast-masks.py sheet-a.png sheet-b.png  ->  public/beasts/*.webp   (needs numpy, Pillow)
 """
@@ -44,8 +44,9 @@ for sheet, names in zip(sys.argv[1:], NAMES):
             y, x = (side - cell.shape[0]) // 2, (side - cell.shape[1]) // 2
             sq[y : y + cell.shape[0], x : x + cell.shape[1]] = cell
             a = Image.fromarray((sq * 255).astype(np.uint8)).resize((SIZE, SIZE), Image.LANCZOS)
-            out = Image.new('RGBA', (SIZE, SIZE))
-            out.putalpha(a)
-            path = f'public/beasts/{names[r * 3 + c]}.webp'
-            out.save(path, quality=60, alpha_quality=55, method=6)
-            print(path, os.path.getsize(path) // 1024, 'KB', 'ink at the cut: %.2f' % edge)
+            for suffix, colour in (('', (15, 18, 20)), ('-l', (246, 242, 234))):
+                out = Image.new('RGBA', (SIZE, SIZE), colour)
+                out.putalpha(a)
+                path = f'public/beasts/{names[r * 3 + c]}{suffix}.webp'
+                out.save(path, quality=60, alpha_quality=55, method=6, exact=True)
+                print(path, os.path.getsize(path) // 1024, 'KB', 'ink at the cut: %.2f' % edge)

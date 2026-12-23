@@ -15,13 +15,23 @@ import type { StatsBlob } from '../lib/stats-types'
 import { loadWear, saveWear } from '../lib/storage'
 import type { levelOf } from '../lib/xp'
 import { useT, type Key } from './i18n'
+import { useTheme } from './prefs'
 import './rank.css'
 
 type Ach = StatsBlob['ach']
 
-/** Black ink on transparent: the dark theme inverts it, a locked one is only a shape in the fog. */
-function Art({ id }: { id: string }) {
-  return <img className="beast-art" src={`/beasts/${id}.webp`} alt="" width={520} height={520} />
+/** Dark ink on light styles, pale ink on dark ones; `fog` = not earned yet, only a shape. */
+function Art({ id, fog }: { id: string; fog?: boolean }) {
+  const [theme] = useTheme()
+  return (
+    <img
+      className={fog ? 'beast-art fog' : 'beast-art'}
+      src={`/beasts/${id}${theme === 'dark' ? '-l' : ''}.webp`}
+      alt=""
+      width={520}
+      height={520}
+    />
+  )
 }
 /** `bare`: only the numbers, where the text next to it already says what is counted. */
 export function NeedLine({ n, bare }: { n: Need; bare?: boolean }) {
@@ -61,7 +71,9 @@ export function Status({
   return (
     <>
       <section className="me-card me-wide status" aria-label={t('rank.title', { r: rank })}>
-        <div className="status-art">{beast ? <Art id={beast.id} /> : <Art id="sparrow" />}</div>
+        <div className="status-art">
+          <Art id={beast?.id ?? 'sparrow'} fog={!beast} />
+        </div>
         <div className="status-main">
           <p className="status-rank" aria-label={t('rank.title', { r: rank })}>
             {rank}
@@ -177,7 +189,7 @@ export function RankLine({ ach, ctx }: { ach: Ach; ctx: AchCtx }) {
     next && needsOf(next.ach, ctx).reduce((a, b) => (b.have / b.want < a.have / a.want ? b : a))
   return (
     <div className="rank-line">
-      <Art id={beast?.id ?? 'sparrow'} />
+      <Art id={beast?.id ?? 'sparrow'} fog={!beast} />
       <p>
         <strong>{t('rank.title', { r: rankOf(ach) })}</strong> · <span lang="ja">{title.jp}</span>{' '}
         <span className="muted">{t(`title.${title.id}` as Key)}</span>
