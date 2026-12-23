@@ -245,3 +245,28 @@ describe('P9 review fixes', () => {
     el.remove()
   })
 })
+
+describe('style: Paper, Glow or Normal', () => {
+  it('three choices; only Normal has the light/dark button', async () => {
+    server({ id: 'u1', name: 'Kid', role: 'user' })
+    await mount(<App />)
+    const press = (text: string) =>
+      act(async () => {
+        const b = [...el.querySelectorAll<HTMLElement>('button, label')].find(
+          (x) => x.textContent === text,
+        )!
+        b.click()
+      })
+    const html = document.documentElement.dataset
+    const toggle = () => el.querySelector('[aria-label*="dark" i], [aria-label*="light" i]')
+    await press('Me')
+    await press('Glow')
+    expect([html.look, html.theme, toggle()]).toEqual(['ink', 'dark', null])
+    await press('Paper')
+    expect([html.look, html.theme, toggle()]).toEqual(['ink', 'light', null])
+    await press('Normal')
+    expect([html.look, html.theme]).toEqual(['plain', 'light'])
+    expect(toggle()).not.toBeNull()
+    await press('Paper')
+  })
+})

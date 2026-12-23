@@ -16,7 +16,7 @@ import { readAlone } from '../lib/stats'
 import { Ruby } from './Face'
 import { useT, type Key } from './i18n'
 import { Icon } from './icons'
-import { useLang, useLook } from './prefs'
+import { useLang, useLook, useTheme } from './prefs'
 import { StampBook } from './Seal'
 import './me.css'
 
@@ -228,6 +228,7 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
   const t = useT()
   const [lang] = useLang()
   const [look, setLook] = useLook()
+  const [theme, setTheme] = useTheme()
   const [table, setTable] = useState<KanjiTable>({})
   const [open, setOpen] = useState<Card | null>(null)
   const [t0] = useState(() => Date.now())
@@ -544,14 +545,17 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
         <div className="me-set">
           <Seg
             legend={t('me.look')}
-            value={look}
+            value={look === 'plain' ? 'plain' : theme === 'dark' ? 'glow' : 'paper'}
             options={[
-              ['ink', t('me.lookInk')],
+              ['paper', t('me.lookPaper')],
+              ['glow', t('me.lookGlow')],
               ['plain', t('me.lookPlain')],
             ]}
-            onChange={setLook}
+            onChange={(v) => {
+              setLook(v === 'plain' ? 'plain' : 'ink')
+              if (v !== 'plain') setTheme(v === 'glow' ? 'dark' : 'light')
+            }}
           />
-          {look === 'ink' && <p className="muted small">{t('me.lookNote')}</p>}
           <Seg
             legend={t('me.goalUnit')}
             value={blob.settings.goalUnit}

@@ -36,7 +36,7 @@ import { mayLogout, mergeDeck } from '../lib/sync'
 import { ConfirmDialog } from './ConfirmDialog'
 import { useProgressSync } from './useProgressSync'
 import { useT } from './i18n'
-import { useLang, useTheme } from './prefs'
+import { useLang, useLook, useTheme } from './prefs'
 import { Icon } from './icons'
 import './account.css'
 
@@ -141,6 +141,7 @@ export function Main({
   const role = me.role
   const [lang, setLang] = useLang()
   const [theme, setTheme] = useTheme()
+  const [look] = useLook()
   const [lib] = useState(() => {
     initUser(me) // points storage at this user before anything is read
     return loadLib()
@@ -410,14 +411,17 @@ export function Main({
               {lang === 'en' ? '日' : 'En'}
             </span>
           </button>
-          <button
-            className="tool"
-            aria-label={t(theme === 'dark' ? 'theme.toLight' : 'theme.toDark')}
-            title={t(theme === 'dark' ? 'theme.toLight' : 'theme.toDark')}
-            onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
-          >
-            <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={20} />
-          </button>
+          {/* Paper is always light and Glow always dark: only Normal has both */}
+          {look === 'plain' && (
+            <button
+              className="tool"
+              aria-label={t(theme === 'dark' ? 'theme.toLight' : 'theme.toDark')}
+              title={t(theme === 'dark' ? 'theme.toLight' : 'theme.toDark')}
+              onClick={() => setTheme(theme === 'dark' ? 'light' : 'dark')}
+            >
+              <Icon name={theme === 'dark' ? 'sun' : 'moon'} size={20} />
+            </button>
+          )}
         </div>
       </header>
       <main className="main">
