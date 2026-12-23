@@ -62,6 +62,7 @@ export function Deck({ deck, setDeck, onDone, progress, onChange }: Props) {
   const [note, setNote] = useState('')
   const [bad, setBad] = useState(false)
   const file = useRef<HTMLInputElement>(null)
+  const box = useRef<HTMLTextAreaElement>(null)
   const [dest, setDest] = useState<DestInput>(() => {
     const level = lsGet(LS_LEVEL)
     const book = lsGet(LS_BOOK)
@@ -95,6 +96,24 @@ export function Deck({ deck, setDeck, onDone, progress, onChange }: Props) {
     } catch {
       setRes(null)
       setText(CHATGPT_PROMPT) // clipboard blocked: show it so it can be copied by hand
+    }
+  }
+  const paste = async () => {
+    try {
+      const s = await navigator.clipboard.readText()
+      if (!s.trim()) {
+        setBad(true)
+        setNote(t('deck.pasteEmpty'))
+        return
+      }
+      setText(s)
+      check(s)
+      setBad(false)
+    } catch {
+      // the browser said no (or iPhone's own Paste bubble was dismissed): leave the cursor ready for a normal paste
+      setBad(true)
+      setNote(t('deck.pasteBlocked'))
+      box.current?.focus()
     }
   }
   const upload = async (f?: File) => {
@@ -195,6 +214,7 @@ export function Deck({ deck, setDeck, onDone, progress, onChange }: Props) {
       <label className="field">
         <span>{t('deck.textLabel')}</span>
         <textarea
+          ref={box}
           className="jp"
           rows={8}
           spellCheck={false}
@@ -207,6 +227,9 @@ export function Deck({ deck, setDeck, onDone, progress, onChange }: Props) {
         />
       </label>
       <div className="row">
+        <button className="btn" onClick={() => void paste()}>
+          {t('deck.paste')}
+        </button>
         <button className="btn primary" onClick={() => check()} disabled={!text.trim()}>
           {t('deck.check')}
         </button>

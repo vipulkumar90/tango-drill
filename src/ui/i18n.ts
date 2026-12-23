@@ -125,8 +125,11 @@ export const en = {
   'deck.sample': 'Load sample deck',
   'deck.copyPrompt': 'Copy ChatGPT prompt',
   'deck.copied': 'Prompt copied',
+  'deck.paste': 'Paste',
+  'deck.pasteEmpty': 'Nothing to paste. Copy the table first.',
+  'deck.pasteBlocked': 'The browser did not allow it. Paste into the box by hand.',
   'deck.promptHelp':
-    'Photograph a textbook page, send it to ChatGPT with this prompt, then paste its table above.',
+    'Photograph a textbook page, send it to ChatGPT with this prompt, copy its table, then press Paste.',
   'deck.check': 'Check rows',
   'deck.summary': '{ok} {ok|word|words} ready, {bad} {bad|row|rows} rejected',
   'deck.rejected': 'Rejected rows',
@@ -508,8 +511,11 @@ export const ja: Record<Key, string> = {
   'deck.sample': 'サンプルデッキを読み込む',
   'deck.copyPrompt': 'ChatGPT用プロンプトをコピー',
   'deck.copied': 'コピーしました',
+  'deck.paste': '貼り付け',
+  'deck.pasteEmpty': '貼り付けるものがありません。先に表をコピーしてください。',
+  'deck.pasteBlocked': 'ブラウザに許可されませんでした。枠の中に手動で貼り付けてください。',
   'deck.promptHelp':
-    '教科書のページを撮影し、このプロンプトと一緒にChatGPTへ送り、返ってきた表を上に貼り付けます。',
+    '教科書のページを撮影し、このプロンプトと一緒にChatGPTへ送り、返ってきた表をコピーして「貼り付け」を押します。',
   'deck.check': '行をチェック',
   'deck.summary': '{ok}語を読み込み、{bad}行を除外',
   'deck.rejected': '除外された行',
@@ -760,17 +766,35 @@ export const ja: Record<Key, string> = {
   'ach.comeback': '休んだあとに復帰',
 }
 
-export const CHATGPT_PROMPT = `I will send you a photo of a Japanese textbook vocabulary page. Read every vocabulary entry on it and return a TSV table inside a single code block.
+export const CHATGPT_PROMPT = `I will send you a photo of a Japanese textbook vocabulary page. Make a vocabulary list from it and return a TSV table inside a single code block.
 
-Rules:
-- One word per line, four columns separated by a TAB character: kanji, hiragana reading, English meaning, example sentence.
-- Column 1: the word written with kanji, in dictionary form for verbs and adjectives (if the word has no kanji, repeat the kana). Keep okurigana, e.g. 増える not 増.
-- Column 2: the reading in hiragana only (no romaji).
-- Column 3: a short English meaning.
-- Column 4: one natural Japanese example sentence containing the word in the same form as column 1. Use the sentence printed in the book if there is one, otherwise write a simple one.
-- Inside a column use semicolons, never commas, tabs or pipes.
-- Skip entries you cannot read clearly rather than guessing.
-- No header row, no numbering, no blank lines. Output only the code block.`
+Which words to take:
+- If the page prints its target words in bold, take every bold word and only those, also from shaded or starred rows. If nothing is bold, take every vocabulary entry.
+- One row can hold several words, e.g. 私立／国立 or 確かめる・確認する, or a list that fits an empty box. Each word gets its own line.
+- Match each word with its own English translation; the translations are often printed in a separate column in the same order.
+- Skip a word you cannot read clearly rather than guessing.
+
+Columns, separated by a TAB character:
+1. The word with its kanji. Verbs and adjectives in dictionary form with okurigana (増える, not 増). For a noun + する, write only the noun (受験, not 受験する). If the word has no kanji, repeat the kana.
+2. The reading in hiragana only, also for katakana words.
+3. A short English meaning. Separate two meanings with a semicolon.
+4. One Japanese example sentence that you write yourself.
+
+The example sentence:
+- The phrases in the book are only fragments: do not copy them. Write a full sentence that a Japanese person would really say or write in daily life, school or work.
+- Easy but natural: one clear situation, about 15 to 35 characters, and apart from the word itself only N4 to N3 vocabulary.
+- Build it with an N3 grammar pattern and use many different ones over the list, for example ～ようにする、～ようになる、～ことにする、～ために、～せいで、～おかげで、～ばかり、～たびに、～ところだ、～はずだ、～わけではない、～かもしれない、～とおりに、～によって、～として、～について、～てしまう、～ておく、～ば～ほど、～らしい、～そうだ. Do not use the same pattern more than twice. If a pattern sounds forced with a word, choose another one: natural always wins.
+- Mix polite (です・ます) and plain sentences.
+- Write the word exactly as in column 1, once. So choose a pattern that takes the dictionary form of a verb or adjective (続けるようにする, 続けるために), not 続けて or 続けた. A noun + する may be conjugated: 受験した is fine.
+- The app replaces the word with a blank, so the rest of the sentence must make clear which word fits. None of the word's kanji may appear anywhere else in the sentence, not even in a different word (for 医学部 avoid 医者 and 学ぶ), and neither may its reading. No other kanji may touch the word: write 毎日の努力, not 毎日努力, and never a longer word such as 受験生 for 受験.
+
+Lines should look like this:
+約束\tやくそく\tpromise; appointment\t約束を忘れたせいで、友達を怒らせてしまった。
+続ける\tつづける\tto continue\t健康のために、運動を続けるようにしている。
+珍しい\tめずらしい\trare; unusual\tこの町で雪が降るのは珍しいそうです。
+
+Before you answer, check every line without writing about it: is the reading right, is the sentence natural, is the word in it exactly once, does any of its kanji appear a second time?
+Inside a column use no commas (,), tabs or pipes; Japanese 、 is fine. No header row, no numbering, no blank lines. Output only the code block.`
 
 export type TFn = (key: Key, vars?: Record<string, string | number>) => string
 

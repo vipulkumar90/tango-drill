@@ -19,7 +19,7 @@ npm run build
 
 Open the Deck tab and paste a table with four columns: kanji, hiragana, English meaning, example sentence. Tabs, commas or pipes work. Rejected rows are listed with the line and reason so you can fix them and check again. Choose replace or add, then save. Export CSV gives the library back.
 
-To build a deck from a book page, photograph it and send it to ChatGPT with the prompt from the "Copy ChatGPT prompt" button. It asks for a TSV in one code block, one word per line, no header or commentary.
+To build a deck from a book page, photograph it and send it to ChatGPT with the prompt from the "Copy ChatGPT prompt" button. It asks for a TSV in one code block, one word per line, no header or commentary. It takes the bold target words and writes an easy, natural example sentence with an N3 grammar pattern for each. Copy the answer and press "Paste" to load and check it.
 
 ## New in P9
 

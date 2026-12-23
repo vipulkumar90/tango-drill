@@ -1,4 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
+import { clozeOf } from '../lib/cloze'
+import { parseDeck } from '../lib/parse'
+import { CHATGPT_PROMPT } from './i18n'
 import { createRoot } from 'react-dom/client'
 import { act } from 'react'
 import { Deck } from './Deck'
@@ -71,6 +74,40 @@ describe('Deck destination', () => {
     expect(el.querySelector('.save-dest')).not.toBeNull()
     expect(el.textContent).toContain('feline')
     await act(async () => root.unmount())
+  })
+  it('Paste puts the copied table in the box and checks it; a refusal leaves the text alone', async () => {
+    const readText = vi.fn().mockResolvedValue('```tsv\n猫\tねこ\tcat\t猫がいる。\n```')
+    vi.stubGlobal('navigator', { clipboard: { readText } })
+    const el = document.createElement('div')
+    document.body.append(el)
+    const root = createRoot(el)
+    await act(async () => root.render(<Deck deck={[]} setDeck={vi.fn()} onDone={() => {}} />))
+    const paste = () =>
+      act(async () =>
+        click([...el.querySelectorAll('button')].find((b) => b.textContent === 'Paste')!),
+      )
+    await paste()
+    const box = el.querySelector('textarea')!
+    expect(box.value).toContain('猫がいる。')
+    expect(el.textContent).toContain('1 word ready, 0 rows rejected')
+    readText.mockResolvedValue(' ')
+    await paste()
+    expect(el.textContent).toContain('Nothing to paste')
+    readText.mockRejectedValue(new Error('denied'))
+    await paste()
+    expect(box.value).toContain('猫がいる。')
+    expect(document.activeElement).toBe(box)
+    vi.unstubAllGlobals()
+    await act(async () => root.unmount())
+  })
+  it('the examples in the ChatGPT prompt follow its own rules', () => {
+    const { words, errors } = parseDeck(
+      CHATGPT_PROMPT.split('\n')
+        .filter((l) => l.includes('\t'))
+        .join('\n'),
+    )
+    expect([words.length, errors.length]).toEqual([3, 0])
+    for (const w of words) expect(clozeOf(w), w.kanji).not.toBeNull()
   })
   it('Library builds an edit panel only when it is opened, then keeps it', async () => {
     const deck: Word[] = [
