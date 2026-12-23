@@ -643,6 +643,14 @@ textarea {
   font-size: var(--t-base);
   color: var(--muted);
 }
+.alone {
+  grid-column: 1 / -1;
+}
+.alone strong {
+  font-size: var(--t-xl);
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
 .reading-btn {
   justify-self: start;
   white-space: nowrap;

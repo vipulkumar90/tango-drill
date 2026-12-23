@@ -11,6 +11,8 @@ import { buildMe } from '../lib/me'
 import { withSettings } from '../lib/settings'
 import type { Settings, StatsBlob } from '../lib/stats-types'
 import type { Progress, Word } from '../lib/types'
+import { ReadAlone } from './ReadAlone'
+import { readAlone } from '../lib/stats'
 import { Ruby } from './Face'
 import { useT, type Key } from './i18n'
 import { Icon } from './icons'
@@ -238,6 +240,7 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
     () => buildMe(deck, progress, blob, new Date(t0), table),
     [deck, progress, blob, table, t0],
   )
+  const alone = useMemo(() => readAlone(deck, progress), [deck, progress])
   const byId = useMemo(() => new Map(deck.map((w) => [w.id, w])), [deck])
   const cards = useMemo(
     () =>
@@ -321,6 +324,7 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
             </button>
           </div>
         )}
+        <ReadAlone r={alone} />
         {me.insightKeys.length > 0 && (
           <ul className="me-insights">
             {me.insightKeys.map((k) => (

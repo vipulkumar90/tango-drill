@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from 'react'
 import { settle } from '../lib/me'
-import { recordAnswer } from '../lib/stats'
+import { readAlone, recordAnswer } from '../lib/stats'
 import { dayKey, goalNeed } from '../lib/streak'
 import { playSound } from '../lib/sound'
 import { loadDict } from '../lib/similar'
@@ -185,6 +185,7 @@ export function Main({
   const doneToday = settled.streak.doneToday
   const [today, setToday] = useState(() => dayKey(Date.now()))
   const newDone = newToday(progress, today)
+  const alone = useMemo(() => readAlone(deck, progress), [deck, progress])
   /** Every answer: log it, settle against the new progress, toast what this sitting earned. */
   const onAnswer = (correct: boolean, lastMs: number, after: WordState) => {
     const next = recordAnswer(statsBlob, correct, Date.now(), lastMs)
@@ -497,6 +498,7 @@ export function Main({
                 onDeck={() => setScreen('deck')}
                 onAnswer={onAnswer}
                 newDone={newDone}
+                alone={alone}
                 goal={goalInfo}
                 sentence={statsBlob.settings.sentence}
                 sound={soundOn}

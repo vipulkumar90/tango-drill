@@ -23,7 +23,9 @@ import { FaceView, Sentence } from './Face'
 import { needlesFor } from './highlight'
 import { useT } from './i18n'
 import { Icon } from './icons'
+import { ReadAlone } from './ReadAlone'
 import { Seal, StampBook } from './Seal'
+import type { ReadAloneStats } from '../lib/stats'
 
 interface Cur {
   q: Question
@@ -48,6 +50,8 @@ interface Props {
   sound?: boolean
   /** Words first answered today in the whole library: the daily new-word limit is shared by every range. */
   newDone?: number
+  /** Library-wide count of kanji words read without help, shown once nothing is due. */
+  alone?: ReadAloneStats
   /** Subset drill (weak words): the queue is kept in memory so the normal rounds are untouched. */
   ephemeral?: boolean
 }
@@ -263,6 +267,7 @@ export function Drill({
   sentence = 'tap',
   sound = true,
   newDone,
+  alone,
   ephemeral,
 }: Props) {
   const t = useT()
@@ -367,6 +372,7 @@ export function Drill({
       <section className="panel empty" aria-labelledby="idle-title">
         <StampBook />
         <h2 id="idle-title">{t('drill.caughtUp')}</h2>
+        {alone && <ReadAlone r={alone} />}
         <p>{t('drill.caughtUpNote')}</p>
         <div className="row">
           {c.freshTotal > 0 && (

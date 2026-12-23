@@ -10,7 +10,7 @@ import {
   type StatsBlob,
 } from './stats-types'
 import type { Progress, Word, WordState } from './types'
-import { LEVELS, pathOf } from './tree'
+import { INBOX, LEVELS, pathOf } from './tree'
 
 // ---------- word vocabulary (one shared definition for the whole app)
 export type Stage = 'new' | 'learning' | 'known' | 'mastered'
@@ -38,6 +38,37 @@ export function stageCounts(library: Word[], p: Progress, now: Now): StageCounts
     if (isDue(s, now)) c.due++
   }
   return c
+}
+export interface ReadAloneStats {
+  n: number
+  total: number // words with kanji; kana-only words have nothing to read
+  /** The nearest milestone: the rest of a started chapter, or a round number. Null when every word is read. */
+  next: { left: number; target: number; chapter?: string } | null
+}
+export function readAlone(library: Word[], p: Progress): ReadAloneStats {
+  const words = library.filter((w) => /[\u4e00-\u9fff々]/.test(w.kanji))
+  const reads = (w: Word) => p[w.id]?.furigana === false
+  const n = words.filter(reads).length
+  const total = words.length
+  if (n === total) return { n, total, next: null }
+  const round = [10, 25, 50].find((m) => m > n) ?? (Math.floor(n / 100) + 1) * 100
+  const target = Math.min(round, total)
+  const by = new Map<string, Word[]>()
+  for (const w of words) by.set(pathOf(w), [...(by.get(pathOf(w)) ?? []), w])
+  let next: NonNullable<ReadAloneStats['next']> = { left: target - n, target }
+  for (const [path, ws] of by) {
+    const done = ws.filter(reads).length
+    const left = ws.length - done
+    // a chapter wins a tie with the round number: it is the more concrete goal
+    if (
+      path !== INBOX &&
+      done &&
+      left &&
+      (left < next.left || (left === next.left && !next.chapter))
+    )
+      next = { left, target: ws.length, chapter: path.split('/').at(-1)! }
+  }
+  return { n, total, next }
 }
 /** Reviews due on each of the next 7 days; index 0 = today and everything overdue. */
 export function forecast7(p: Progress, now: Now): number[] {
