@@ -151,21 +151,23 @@ describe('bundle budgets', () => {
 interface SwEnv {
   fire(type: string, ev: unknown): void
   cache: Map<string, string>
-  net: { offline: boolean; version: string; html: string }
+  net: { offline: boolean; version: string; html: string; files: Record<string, string> }
   respond(url: string, mode?: string): Promise<string | null>
 }
 function loadSw(): SwEnv {
   const src = readFileSync(join(ROOT, 'public', 'sw.js'), 'utf8')
   const handlers: Record<string, ((e: any) => void)[]> = {} // eslint-disable-line @typescript-eslint/no-explicit-any
   const stores = new Map<string, Map<string, string>>()
-  const net = { offline: false, version: 'v1', html: '' }
+  const net: SwEnv['net'] = { offline: false, version: 'v1', html: '', files: {} }
   const open = (n: string) => {
     if (!stores.has(n)) stores.set(n, new Map())
     return stores.get(n)!
   }
+  const key = (r: { url: string } | string) => (typeof r === 'string' ? r : r.url)
   const mkRes = (body: string, ok = true) => ({
     ok,
     body,
+    headers: { get: () => (/^<|^\w+:\/$|link$/.test(body) ? 'text/html' : 'text/plain') },
     clone() {
       return mkRes(body, ok)
     },
@@ -178,8 +180,10 @@ function loadSw(): SwEnv {
     open: async (n: string) => {
       const s = open(n)
       return {
-        put: async (r: { url: string }, res: { body: string }) => void s.set(r.url, res.body),
-        match: async (r: { url: string }) => (s.has(r.url) ? mkRes(s.get(r.url)!) : undefined),
+        put: async (r: { url: string } | string, res: { body: string }) =>
+          void s.set(key(r), res.body),
+        match: async (r: { url: string } | string) =>
+          s.has(key(r)) ? mkRes(s.get(key(r))!) : undefined,
         keys: async () => [...s.keys()].map((url) => ({ url })),
         delete: async (r: { url: string }) => s.delete(r.url),
       }
@@ -207,9 +211,10 @@ function loadSw(): SwEnv {
     caches,
     URL,
     location: { origin: 'https://app.example' },
-    fetch: async (r: { url: string }) => {
+    fetch: async (r: { url: string } | string) => {
       if (net.offline) throw new TypeError('offline')
-      const path = new URL(r.url).pathname
+      const path = new URL(key(r)).pathname
+      if (net.files[path]) return mkRes(net.files[path])
       return mkRes(net.html && path === '/' ? net.html : `${net.version}:${path}`)
     },
     Promise,
@@ -264,15 +269,70 @@ describe('service worker update path (public/sw.js)', () => {
     expect(await sw.respond(O + '/theme-init.js')).toBe('v2:/theme-init.js') // ...and refreshed behind it
     expect(await sw.respond(O + '/assets/index-abc.js')).toBe('v1:/assets/index-abc.js') // hashed: never refetched
   })
-  it('BUG-12 fixed: a deploy that changes the /assets/ list in index.html evicts old hashed chunks', async () => {
+  const chunks = (sw: SwEnv) =>
+    [...sw.cache.keys()].filter((k) => k.includes('/assets/')).map((k) => k.split('/assets/')[1])
+  const build = (n: number, dict = 'dict-aaaaaaaa.js') => ({
+    html: `<script src="./theme-init.js"></script><script src="./assets/index-0000000${n}.js"></script>`,
+    files: {
+      [`/assets/index-0000000${n}.js`]: `import("./${dict}")`,
+      ['/assets/' + dict]: 'new URL("neighbours-bbbbbbbb.bin")',
+    },
+  })
+  it('the first visit stores the page and the whole build, so the app opens offline straight away', async () => {
     const sw = loadSw()
-    sw.net.html = '<script src="/assets/index-1.js">'
+    Object.assign(sw.net, build(1))
+    const waits: Promise<unknown>[] = []
+    sw.fire('install', { waitUntil: (p: Promise<unknown>) => waits.push(p) })
+    await Promise.all(waits)
+    sw.net.offline = true
+    expect(await sw.respond(O + '/', 'navigate')).toBe(build(1).html)
+    expect(await sw.respond(O + '/theme-init.js')).toBe('v1:/theme-init.js')
+    expect(chunks(sw).sort()).toEqual([
+      'dict-aaaaaaaa.js',
+      'index-00000001.js',
+      'neighbours-bbbbbbbb.bin',
+    ])
+  })
+  it('a deploy drops only files that left the build; unchanged ones stay', async () => {
+    const sw = loadSw()
+    Object.assign(sw.net, build(1))
     await sw.respond(O + '/', 'navigate')
-    for (let i = 0; i < 30; i++) await sw.respond(`${O}/assets/dict-${i}.js`)
-    expect(sw.cache.size).toBeGreaterThan(30)
-    sw.net.html = '<script src="/assets/index-2.js">'
+    for (let i = 0; i < 30; i++) await sw.respond(`${O}/assets/old-${i}.js`)
+    Object.assign(sw.net, build(2), { version: 'v2' })
     await sw.respond(O + '/', 'navigate')
-    await new Promise((r) => setTimeout(r, 10))
-    expect([...sw.cache.keys()].filter((k) => k.includes('/assets/'))).toEqual([])
+    expect(chunks(sw).sort()).toEqual([
+      'dict-aaaaaaaa.js',
+      'index-00000002.js',
+      'neighbours-bbbbbbbb.bin',
+    ])
+    expect(sw.cache.get(O + '/assets/neighbours-bbbbbbbb.bin')).toMatch(/^v1:/) // not downloaded again
+  })
+  it('a half-downloaded deploy keeps the old build usable offline', async () => {
+    const sw = loadSw()
+    Object.assign(sw.net, build(1))
+    await sw.respond(O + '/', 'navigate')
+    // the new page arrives but its script is answered with the page itself (deploy still spreading)
+    const next = build(2)
+    Object.assign(sw.net, next, {
+      files: { ...next.files, '/assets/index-00000002.js': '<html>' },
+    })
+    await sw.respond(O + '/', 'navigate')
+    sw.net.offline = true
+    expect(await sw.respond(O + '/', 'navigate')).toBe(build(1).html)
+    expect(chunks(sw)).toContain('index-00000001.js')
+  })
+  it('a missing lazy chunk is retried on the next visit; a page stored under a chunk name is replaced', async () => {
+    const sw = loadSw()
+    const b = build(1)
+    Object.assign(sw.net, b, { files: { ...b.files, '/assets/dict-aaaaaaaa.js': '<html>' } })
+    await sw.respond(O + '/', 'navigate')
+    expect(chunks(sw)).not.toContain('dict-aaaaaaaa.js')
+    sw.cache.set(O + '/assets/dict-aaaaaaaa.js', '<html>') // left behind by the old worker
+    sw.net.files = b.files
+    expect(await sw.respond(O + '/assets/dict-aaaaaaaa.js')).toMatch(/^new URL/)
+    sw.cache.set(O + '/assets/dict-aaaaaaaa.js', '<html>')
+    await sw.respond(O + '/', 'navigate')
+    expect(sw.cache.get(O + '/assets/dict-aaaaaaaa.js')).toMatch(/^new URL/)
+    expect(chunks(sw)).toContain('neighbours-bbbbbbbb.bin')
   })
 })
