@@ -69,18 +69,12 @@ export function buildQuestion(
     correct = { meaning: w.meaning }
     ds = en(others).map((meaning) => ({ meaning }))
   } else if (kind === 'B') {
-    prompt = { reading: w.reading }
-    correct = { kanji: w.kanji, meaning: w.meaning }
+    // the meaning sits in the prompt: homophones stay unambiguous and only the kanji can decide
+    prompt = { reading: w.reading, meaning: w.meaning }
+    correct = { kanji: w.kanji }
     const pool = others.filter((o) => o.reading !== w.reading) // same-reading words would be valid answers
     const real = alike(pool, true, true).map((x) => x.kanji)
-    const ks = real.length >= 3 ? real : kj(pool, true)
-    const ms = en(pool)
-    ds = []
-    // round-robin so the wrong pairs differ from the answer in kanji only, meaning only, or both
-    for (let i = 0; i < N; i++) {
-      if (ks[i]) ds.push({ kanji: ks[i], meaning: w.meaning })
-      if (ks[i + 1] && ms[i + 1]) ds.push({ kanji: ks[i + 1], meaning: ms[i + 1] })
-    }
+    ds = (real.length >= 3 ? real : kj(pool, true)).map((kanji) => ({ kanji }))
   } else if (kind === 'C') {
     prompt = { meaning: w.meaning }
     correct = { kanji: w.kanji, ...(furigana && { reading: w.reading }) }
@@ -102,7 +96,7 @@ export function buildQuestion(
           ? { kanji: k, reading: typeof x === 'string' ? x : x.reading }
           : { kanji: k }
       })
-    } else if (real2.length >= 3 || furigana) {
+    } else {
       // every option is a real word with its own reading; deck words closest by look/reading fill a thin list
       const kc = [...w.kanji]
       const near = (o: Word) => {
@@ -119,8 +113,6 @@ export function buildQuestion(
         .map(([o]) => ({ kanji: o.kanji, reading: o.reading }))
       const hits = [...real2, ...deckHits, ...shuffle(FILLER_WORDS, rng)]
       ds = hits.map((x) => (furigana ? { kanji: x.kanji, reading: x.reading } : { kanji: x.kanji }))
-    } else {
-      ds = kj(others).map((kanji) => ({ kanji }))
     }
   } else {
     prompt = { kanji: w.kanji }

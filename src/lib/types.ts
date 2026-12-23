@@ -20,7 +20,7 @@ export interface ParseResult {
   errors: ParseError[]
 }
 
-/** A: kanji(+furigana) -> meaning. B: reading only -> kanji+meaning. C: meaning -> kanji(+reading).
+/** A: kanji(+furigana) -> meaning. B: reading + meaning -> kanji. C: meaning -> kanji(+reading).
  *  D: kanji -> reading (the funki/bunki/funku/funka case). */
 export type QuestionKind = 'A' | 'B' | 'C' | 'D'
 
@@ -43,7 +43,8 @@ export interface Question {
   sentence: string // shown after answering
 }
 
-/** Per-word progress. `streak` toward FURIGANA_OFF_STREAK; `furigana` is the current level. */
+/** Per-word progress. `streak` = right answers in a row without looking up the reading; `furigana` false = read without
+ *  help (streak reached FURIGANA_OFF_STREAK). */
 export interface WordState {
   id: string
   furigana: boolean

@@ -7,12 +7,12 @@ import {
   NEW_MORE,
   NEW_PER_DAY,
   applyAnswer,
-  allowedKinds,
   boxOf,
   buildProgress,
   dayStart,
   dueCount,
   emptyQueue,
+  kindFor,
   ivlOf,
   moreNew,
   newState,
@@ -77,18 +77,46 @@ describe('applyAnswer: learning steps', () => {
 })
 
 describe('applyAnswer: reviews', () => {
-  it('furigana off after 3 correct, back on after a miss', () => {
-    let s = newState(mk(1), NOW)
-    expect(allowedKinds(s)).toEqual(['A', 'B', 'C', 'D'])
+  it('read without help after 3 correct (the first meeting shows the reading, so it does not count)', () => {
+    let s = applyAnswer(newState(mk(1), NOW), true, NOW)
     for (let i = 0; i < 2; i++) s = applyAnswer(s, true, NOW)
-    expect(s.furigana).toBe(true)
+    expect(s).toMatchObject({ furigana: true, streak: 2 })
     s = applyAnswer(s, true, NOW)
     expect(s.furigana).toBe(false)
-    expect(allowedKinds(s)).toEqual(['A', 'C', 'D'])
-    expect(allowedKinds(s, { kanji: 'しわ' })).toEqual(['A', 'C'])
-    expect(allowedKinds(s, { kanji: '皺' })).toEqual(['A', 'C', 'D'])
     s = applyAnswer(s, false, NOW)
-    expect(s).toMatchObject({ furigana: true, streak: 0, miss: 1, seen: 4, correct: 3, box: 1 })
+    expect(s).toMatchObject({ furigana: true, streak: 0, miss: 1, seen: 5, correct: 4, box: 1 })
+  })
+  it('first meeting is A; after it any 3 answers in a row include the reading question D', () => {
+    const w = { kanji: '皺' }
+    const kind = (seen: number, x = w) => kindFor({ ...newState(mk(1), NOW), seen }, x)
+    expect(kind(0)).toBe('A')
+    const all = Array.from({ length: 30 }, (_, i) => kind(i + 1))
+    for (let i = 0; i + 3 <= all.length; i++) expect(all.slice(i, i + 3)).toContain('D')
+    expect(new Set(all)).toEqual(new Set(['A', 'B', 'C', 'D']))
+    expect(new Set([1, 2, 3, 4].map((n) => kind(n, { kanji: 'しわ' })))).toEqual(
+      new Set(['A', 'C']),
+    )
+  })
+  it('a helped right answer repeats the step, never grows the interval and resets the streak', () => {
+    const learning = applyAnswer(newState(mk(1), NOW), true, NOW)
+    const t = mins(10)
+    const again = applyAnswer(learning, true, t, undefined, true)
+    expect(again).toMatchObject({ step: 1, ivl: 0, dueAt: mins(10, t), streak: 0, miss: 0 })
+
+    let s = graduated(mk(2))
+    for (let i = 0; i < 3; i++) s = applyAnswer(s, true, s.dueAt)
+    const due = s.dueAt
+    const h = applyAnswer(s, true, due, undefined, true)
+    expect(h).toMatchObject({ ivl: s.ivl, ease: s.ease, step: 0, furigana: true, streak: 0 })
+    expect(h.d).toBe(s.d) // not a day of honest mastery
+    // the next unhelped answer brings it back at the same interval, not a longer one
+    const back = applyAnswer(h, true, h.dueAt)
+    expect(back.step).toBeUndefined()
+    expect(back).toMatchObject({ ivl: s.ivl, dueAt: dayStart(h.dueAt, s.ivl!) })
+    // reviewing ahead with help leaves the schedule alone
+    const early = applyAnswer(s, true, s.lastAt, undefined, true)
+    expect(early).toMatchObject({ ivl: s.ivl, dueAt: s.dueAt })
+    expect(early.step).toBeUndefined()
   })
   it('a due review multiplies its interval by the ease (at least +1 day) and is due from the start of that day', () => {
     let s = graduated(mk(1))
@@ -105,7 +133,7 @@ describe('applyAnswer: reviews', () => {
   it('an early correct answer (reviewing ahead) keeps interval and dueAt; a late one earns a bonus', () => {
     const s = graduated(mk(1))
     const early = applyAnswer(s, true, at(0))
-    expect(early).toMatchObject({ ivl: 1, dueAt: s.dueAt, streak: 3, correct: 3 })
+    expect(early).toMatchObject({ ivl: 1, dueAt: s.dueAt, streak: 2, correct: 3 })
     const d = climb(s, 2) // ivl 8
     const late = applyAnswer(d, true, new Date(Date.parse(d.dueAt) + 4 * DAY).toISOString())
     expect(late.ivl).toBe(Math.round((8 + 4 / 2) * 2.5)) // (ivl + half the days late) x ease

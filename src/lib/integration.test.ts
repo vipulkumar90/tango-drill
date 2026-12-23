@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { SAMPLE_TSV } from '../data/sample'
 import { parseDeck } from './parse'
 import { buildQuestion } from './question'
-import { allowedKinds, applyAnswer, buildProgress, emptyQueue, nextWordId } from './session'
+import { applyAnswer, buildProgress, emptyQueue, nextWordId } from './session'
 import type { Face, Progress, QuestionKind, Rng, Word } from './types'
 
 const seeded =
@@ -46,32 +46,22 @@ describe('session integration (30-word sample deck)', () => {
     expect(started.size).toBe(30)
   })
 
-  it('3 correct -> furigana off, no reading shown for A/C, never kind B; 1 wrong -> furigana on, streak 0', () => {
+  it('first meeting shows the reading and does not count; then 3 correct = read without help; 1 wrong resets', () => {
     const w = deck[0]!
-    let s = buildProgress([w], {}, T0)[w.id]!
-    expect(s.furigana).toBe(true)
+    let s = applyAnswer(buildProgress([w], {}, T0)[w.id]!, true, T0)
+    expect(s).toMatchObject({ furigana: true, streak: 0 })
     for (let i = 0; i < 3; i++) s = applyAnswer(s, true, T0)
-    expect(s.furigana).toBe(false)
-    expect(allowedKinds(s)).not.toContain('B')
-    for (let seed = 0; seed < 50; seed++) {
-      const rng = seeded(seed)
-      for (const k of allowedKinds(s)) {
-        const q = buildQuestion(w, deck, k, s.furigana, rng)
-        if (k === 'A' || k === 'C') {
-          expect(q.prompt.reading).toBeUndefined()
-          for (const o of q.options) expect(o.reading).toBeUndefined()
-        }
-        expect(q.furigana).toBe(false)
+    expect(s).toMatchObject({ furigana: false, streak: 3 })
+    expect(applyAnswer(s, false, T0)).toMatchObject({ furigana: true, streak: 0 })
+  })
+
+  it('without furigana, A and C never print a reading', () => {
+    for (const w of deck)
+      for (const k of ['A', 'C'] as const) {
+        const q = buildQuestion(w, deck, k, false, seeded(3))
+        expect(q.prompt.reading).toBeUndefined()
+        for (const o of q.options) expect(o.reading).toBeUndefined()
       }
-    }
-    const miss = applyAnswer(s, false, T0)
-    expect(miss.furigana).toBe(true)
-    expect(miss.streak).toBe(0)
-    expect(allowedKinds(miss)).toContain('B')
-    // 2 correct then a miss must not turn furigana off
-    let s2 = buildProgress([w], {}, T0)[w.id]!
-    s2 = applyAnswer(applyAnswer(s2, true, T0), true, T0)
-    expect(applyAnswer(s2, false, T0)).toMatchObject({ furigana: true, streak: 0 })
   })
 
   it('every question: 4 distinct options, 1 correct, correct matches word fields', () => {
@@ -92,7 +82,7 @@ describe('session integration (30-word sample deck)', () => {
             const c = q.options.find((o) => o.correct)!
             if (k === 'A') expect(c.meaning).toBe(w.meaning)
             if (k === 'B')
-              expect([c.kanji, c.meaning, q.prompt.reading]).toEqual([
+              expect([c.kanji, q.prompt.meaning, q.prompt.reading]).toEqual([
                 w.kanji,
                 w.meaning,
                 w.reading,

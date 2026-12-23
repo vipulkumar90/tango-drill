@@ -73,11 +73,19 @@ function nextInterval(ivl: number, late: number, ease: number, rng?: Rng): numbe
   return Math.min(MAX_IVL, Math.max(ivl + 1, base + f))
 }
 
-/** Right: streak+1; at FURIGANA_OFF_STREAK furigana=false. A new word walks the learning steps (1 min, 10 min), then
+/** `helped` = the reading was looked up before answering; the first meeting always shows it. A helped right answer never
+ *  counts toward the streak, and after the first meeting it does not advance the schedule: the word repeats its step.
+ *  Right: streak+1; at FURIGANA_OFF_STREAK furigana=false (= read without help). A new word walks the learning steps (1 min, 10 min), then
  *  graduates to a 1-day interval; a due review multiplies its interval by its ease. An early correct answer (reviewing
  *  ahead) changes nothing in the schedule. Wrong: furigana=true, streak=0; a review lapses (ease -0.2, interval x0.3,
  *  10-minute relearning step), a word in the steps goes back to the first step. */
-export function applyAnswer(s: WordState, correct: boolean, now: string, rng?: Rng): WordState {
+export function applyAnswer(
+  s: WordState,
+  correct: boolean,
+  now: string,
+  rng?: Rng,
+  helped = false,
+): WordState {
   const day = dayKey(now)
   const ivl = ivlOf(s)
   const base = {
@@ -89,7 +97,7 @@ export function applyAnswer(s: WordState, correct: boolean, now: string, rng?: R
     ...(s.seen === 0 && { fs: day }),
   }
   if (correct) {
-    const streak = s.streak + 1
+    const streak = s.seen === 0 ? 0 : s.streak + 1
     const common = {
       ...base,
       streak,
@@ -98,6 +106,13 @@ export function applyAnswer(s: WordState, correct: boolean, now: string, rng?: R
       furigana: streak >= FURIGANA_OFF_STREAK ? false : s.furigana,
     }
     const steps = ivl ? RELEARN_STEPS : LEARN_STEPS
+    if (helped && s.seen > 0) {
+      const same = { ...base, correct: s.correct + 1, streak: 0, furigana: true, ivl }
+      const at = s.step ?? 0
+      return s.dueAt > now && !inSteps(s)
+        ? same // reviewing ahead: schedule untouched
+        : { ...same, step: at, dueAt: inMin(now, steps[at] ?? steps[0]!) }
+    }
     if (inSteps(s) || s.seen === 0) {
       const at = s.seen === 0 ? 1 : s.step! + 1 // a new word has just been shown once: the next step is the 2nd
       if (at < steps.length)
@@ -150,13 +165,14 @@ export function applyAnswer(s: WordState, correct: boolean, now: string, rng?: R
   }
 }
 
-/** Question kinds allowed for a state: furigana ON -> A,B,C,D; OFF -> A,C,D.
- *  A kana-only word (no kanji) has nothing to read or pick by reading, so B and D are dropped. */
-export function allowedKinds(s: WordState, w?: { kanji: string }): QuestionKind[] {
-  const kinds: QuestionKind[] = s.furigana ? ['A', 'B', 'C', 'D'] : ['A', 'C', 'D']
-  return w && !/[\u4e00-\u9fff々〆]/.test(w.kanji)
-    ? kinds.filter((k) => k !== 'B' && k !== 'D')
-    : kinds
+/** Fixed order instead of a random kind: any 3 answers in a row include D (the reading), so "read without help" always
+ *  means the reading was tested too. */
+const KIND_CYCLE: QuestionKind[] = ['D', 'C', 'A', 'D', 'B', 'A']
+/** The first meeting is A (word and reading shown, pick the meaning). A kana-only word has no reading to test. */
+export function kindFor(s: WordState, w: { kanji: string }): QuestionKind {
+  if (s.seen === 0) return 'A'
+  const cycle: QuestionKind[] = /[\u4e00-\u9fff々〆]/.test(w.kanji) ? KIND_CYCLE : ['C', 'A']
+  return cycle[(s.seen - 1) % cycle.length]!
 }
 
 /** Plain JSON, saved with the progress. `last` keeps the same word from coming twice in a row; `extra` is the number of

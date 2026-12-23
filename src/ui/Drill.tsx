@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Progress, Question, Word, WordState } from '../lib/types'
+import type { Face, Option, Progress, Question, Word, WordState } from '../lib/types'
 import { FURIGANA_OFF_STREAK } from '../lib/types'
 import { buildQuestion } from '../lib/question'
+import { kanjiOf, loadKanjiTable, type KanjiTable } from '../lib/cards'
+import { shuffle } from '../lib/distractors/util'
+import { dictWord } from '../lib/similar'
 import {
-  allowedKinds,
   applyAnswer,
   emptyQueue,
+  kindFor,
   newState,
   nextWordId,
   moreNew,
@@ -16,7 +19,7 @@ import {
 } from '../lib/session'
 import { loadQueue, saveQueue } from '../lib/storage'
 import { playSound } from '../lib/sound'
-import { FaceView, Ruby, Sentence } from './Face'
+import { FaceView, Sentence } from './Face'
 import { needlesFor } from './highlight'
 import { useT } from './i18n'
 import { Icon } from './icons'
@@ -27,6 +30,11 @@ interface Cur {
   st: WordState
   picked: string | null
   after: WordState | null
+  /** The reading was opened by the learner; before answering that makes the answer a helped one. */
+  peek: boolean
+  helped: boolean
+  /** After a wrong kanji: the same question again with only the two look-alikes. Practice only, never scored. */
+  retry?: Option[] | 'done'
 }
 interface Props {
   deck: Word[]
@@ -48,6 +56,7 @@ interface Props {
 const RAIL = 8
 const rng = Math.random
 const now = () => new Date().toISOString()
+const hasKanji = (s: string) => /[\u4e00-\u9fff々]/.test(s)
 
 function draw(
   deck: Word[],
@@ -60,27 +69,98 @@ function draw(
   const w = deck.find((x) => x.id === id)
   if (!w) throw new Error('word not found')
   const st = progress[id] ?? newState(w, now())
-  const kinds = allowedKinds(st, w)
-  const kind = kinds[Math.floor(rng() * kinds.length)] ?? 'A'
   return {
-    cur: { q: buildQuestion(w, deck, kind, st.furigana, rng), st, picked: null, after: null },
+    cur: {
+      q: buildQuestion(w, deck, kindFor(st, w), false, rng),
+      st,
+      picked: null,
+      after: null,
+      peek: false,
+      helped: false,
+    },
     queue: nq,
   }
 }
 
-/** Reveal card: the word with furigana that fades out (or back in) when the level changes. */
-function WordCard({ w, before, after }: { w: Word; before: boolean; after: boolean }) {
+/** Small reading line under the kanji: shown when it is needed, otherwise behind a tap so the eyes stay on the kanji. */
+function Reading({ text, open, onOpen }: { text: string; open: boolean; onOpen: () => void }) {
   const t = useT()
-  const rt = before && after ? 'on' : before ? 'leave' : after ? 'enter' : 'off'
+  return open ? (
+    <p className="jp reading-line" lang="ja">
+      {text}
+    </p>
+  ) : (
+    <button className="btn reading-btn" onClick={onOpen}>
+      {t('drill.showReading')}
+    </button>
+  )
+}
+
+/** The word after answering: large kanji and meaning, reading below it. */
+function WordCard({ w, open, onOpen }: { w: Word; open: boolean; onOpen: () => void }) {
   return (
-    <div className="wordcard" data-rt={rt}>
+    <div className="wordcard">
       <span lang="ja" className="jp huge">
-        <Ruby kanji={w.kanji} reading={w.reading} />
+        {w.kanji}
       </span>
-      <p className="jp reading-line" lang="ja">
-        {w.reading} <span lang="en">{w.meaning}</span>
+      {hasKanji(w.kanji) && <Reading text={w.reading} open={open} onOpen={onOpen} />}
+      <p lang="en">{w.meaning}</p>
+    </div>
+  )
+}
+
+/** Wrong kanji picked: the answer and the pick side by side, with the kanji that differ and what each one means. */
+function Compare({ right, wrong }: { right: Face; wrong: Face }) {
+  const t = useT()
+  const [table, setTable] = useState<KanjiTable>({})
+  useEffect(() => {
+    let live = true
+    // the kanji meanings are an extra: offline without the chunk the two words are still compared
+    loadKanjiTable().then(
+      (x) => live && setTable(x),
+      () => {},
+    )
+    return () => {
+      live = false
+    }
+  }, [])
+  const cell = (f: Face, other: Face, ok: boolean) => (
+    <div className={`cmp ${ok ? 'cmp-ok' : 'cmp-bad'}`}>
+      <p className="cmp-label">
+        <Icon name={ok ? 'tick' : 'cross'} className="mark" />
+        {t(ok ? 'drill.cmpAnswer' : 'drill.cmpPicked')}
       </p>
-      <p className="mark-note">{t(after ? 'drill.furiOnLabel' : 'drill.furiOffLabel')}</p>
+      <span lang="ja" className="jp huge">
+        {[...(f.kanji ?? '')].map((c, i) => (
+          <span key={i} className={hasKanji(c) && !other.kanji?.includes(c) ? 'cmp-diff' : ''}>
+            {c}
+          </span>
+        ))}
+      </span>
+      {f.reading && (
+        <p className="jp reading-line" lang="ja">
+          {f.reading}
+        </p>
+      )}
+      {f.meaning && <p lang="en">{f.meaning}</p>}
+      <ul className="cmp-kanji">
+        {kanjiOf(f.kanji ?? '')
+          .filter((c) => !other.kanji?.includes(c) && table[c]?.[0])
+          .map((c) => (
+            <li key={c}>
+              <span lang="ja" className="jp">
+                {c}
+              </span>{' '}
+              <span lang="en">{table[c]![0].split(';')[0]}</span>
+            </li>
+          ))}
+      </ul>
+    </div>
+  )
+  return (
+    <div className="compare">
+      {cell(right, wrong, true)}
+      {cell(wrong, right, false)}
     </div>
   )
 }
@@ -91,11 +171,13 @@ function Options({
   picked,
   label,
   onPick,
+  focusFirst = false,
 }: {
   q: Question
   picked: string | null
   label: string
   onPick: (key: string) => void
+  focusFirst?: boolean
 }) {
   const t = useT()
   const [active, setActive] = useState(0)
@@ -127,6 +209,7 @@ function Options({
             role="radio"
             aria-checked={o.key === picked}
             tabIndex={i === active ? 0 : -1}
+            autoFocus={focusFirst && i === 0}
             className={`option ${state}`}
             disabled={!!picked}
             onFocus={() => setActive(i)}
@@ -212,7 +295,7 @@ export function Drill({
     if (!cur || cur.picked) return
     const opt = cur.q.options.find((o) => o.key === key)
     if (!opt) return
-    const after = applyAnswer(cur.st, opt.correct, now(), rng)
+    const after = applyAnswer(cur.st, opt.correct, now(), rng, cur.peek)
     const np = { ...progress, [after.id]: after }
     setProgress(np)
     if (!ephemeral) saveQueue(queue)
@@ -224,7 +307,14 @@ export function Drill({
       ok: s.ok + (opt.correct ? 1 : 0),
       hist: [...s.hist, opt.correct].slice(-RAIL),
     }))
-    setSession({ cur: { ...cur, picked: key, after }, err: '', queue })
+    setSession({ cur: { ...cur, picked: key, after, helped: cur.peek }, err: '', queue })
+  }
+  const patch = (o: Partial<Cur>) =>
+    setSession((x) => (x.cur ? { ...x, cur: { ...x.cur, ...o } } : x))
+  /** The two-option retry: right ends it, wrong shows the comparison again. */
+  const answerRetry = (key: string) => {
+    if (!Array.isArray(cur?.retry)) return
+    patch({ retry: cur.retry.find((o) => o.key === key)?.correct ? 'done' : undefined })
   }
   const next = (o: { queue?: Queue; ahead?: boolean } = {}) => {
     try {
@@ -246,7 +336,10 @@ export function Drill({
       // a focused button (e.g. Next) handles Enter/Space itself: avoid advancing twice
       if (el.closest?.('button') && (e.key === 'Enter' || e.key === ' ')) return
       const i = Number(e.key)
-      if (!cur.picked && i >= 1 && i <= 4) {
+      if (Array.isArray(cur.retry)) {
+        const o = cur.retry[i - 1]
+        if (o) answerRetry(o.key)
+      } else if (!cur.picked && i >= 1 && i <= 4) {
         const o = cur.q.options[i - 1]
         if (o) answer(o.key)
       } else if (cur.picked && (e.key === 'Enter' || e.key === ' ')) {
@@ -304,12 +397,32 @@ export function Drill({
       </section>
     )
 
-  const { q, st, picked, after } = cur
+  const { q, st, picked, after, peek, helped, retry } = cur
   const word = deck.find((w) => w.id === q.wordId)
   // kana-only words never show furigana, so the "x of 3 to drop furigana" tracker would mean nothing
-  const hasKanji = !!word && /[\u4e00-\u9fff々]/.test(word.kanji)
+  const isKanjiWord = !!word && hasKanji(word.kanji)
   const pickedOpt = q.options.find((o) => o.key === picked)
   const right = pickedOpt?.correct
+  const first = st.seen === 0
+  // before answering, only A and C can be helped by the reading: B prints it and D asks for it
+  const canPeek = isKanjiWord && (q.kind === 'A' || q.kind === 'C')
+  // a wrong kanji pick (B, C) is compared with the answer; the pick is a deck word or a dictionary word
+  const wrongWord =
+    picked && !right && isKanjiWord && pickedOpt?.kanji
+      ? (deck.find((w) => w.kanji === pickedOpt.kanji) ??
+        (() => {
+          const d = dictWord(pickedOpt.kanji)
+          return d ? { ...d, meaning: d.gloss } : { kanji: pickedOpt.kanji }
+        })())
+      : null
+  const asking = Array.isArray(retry)
+  const askAgain = () =>
+    patch({
+      retry: shuffle(
+        q.options.filter((o) => o.correct || o.key === picked),
+        rng,
+      ),
+    })
   const change = after
     ? st.furigana && !after.furigana
       ? 'off'
@@ -376,8 +489,15 @@ export function Drill({
             {t(`drill.q.${q.kind}` as 'drill.q.A')}
           </h2>
           <FaceView f={q.prompt} />
+          {word && canPeek && !picked && (
+            <Reading
+              text={word.reading}
+              open={first || peek}
+              onOpen={() => patch({ peek: true })}
+            />
+          )}
           {change === 'off' && <Seal className="land" />}
-          {hasKanji && (
+          {isKanjiWord && (
             <div className="streak">
               <span
                 className="pips"
@@ -392,37 +512,57 @@ export function Drill({
                 ))}
               </span>
               <span className="pip-label">
-                {shown.furigana
-                  ? t('drill.toDrop', {
-                      n: Math.min(shown.streak, FURIGANA_OFF_STREAK),
-                      m: FURIGANA_OFF_STREAK,
-                    })
-                  : t('drill.toReturn')}
+                {first && !picked
+                  ? t('drill.firstNote')
+                  : shown.furigana
+                    ? t('drill.toDrop', {
+                        n: Math.min(shown.streak, FURIGANA_OFF_STREAK),
+                        m: FURIGANA_OFF_STREAK,
+                      })
+                    : t('drill.toReturn')}
               </span>
             </div>
           )}
         </div>
 
         <div className="answers">
-          <Options
-            key={`${stats.n}-${q.wordId}`}
-            q={q}
-            picked={picked}
-            label={t('drill.options')}
-            onPick={answer}
-          />
+          {/* the comparison replaces the options: it already shows the answer and the pick */}
+          {(!wrongWord || asking) && (
+            <Options
+              key={`${stats.n}-${q.wordId}-${asking}`}
+              q={asking ? { ...q, options: retry } : q}
+              picked={asking ? null : picked}
+              label={t(asking ? 'drill.retryOptions' : 'drill.options')}
+              onPick={asking ? answerRetry : answer}
+              focusFirst={asking}
+            />
+          )}
 
           <div className="feedback" role="status" aria-live="polite">
-            {picked && word && after && (
+            {picked && word && after && !asking && (
               <>
                 <p className={`verdict ${right ? 'ok' : 'bad'}`}>
                   <Icon name={right ? 'tick' : 'cross'} className="mark" />
                   {t(right ? 'drill.correct' : 'drill.wrong')}
                 </p>
                 {change && (
-                  <p className="change">{t(change === 'off' ? 'drill.furiOff' : 'drill.furiOn')}</p>
+                  <p className="change">
+                    {t(change === 'off' ? 'drill.furiOff' : 'drill.furiOn', {
+                      m: FURIGANA_OFF_STREAK,
+                    })}
+                  </p>
                 )}
-                <WordCard w={word} before={st.furigana} after={after.furigana} />
+                {helped && right && !first && <p className="mark-note">{t('drill.helpedNote')}</p>}
+                {retry === 'done' && <p className="change">{t('drill.retryDone')}</p>}
+                {wrongWord ? (
+                  <Compare right={word} wrong={wrongWord} />
+                ) : (
+                  <WordCard
+                    w={word}
+                    open={peek || first || !right || q.kind === 'B' || q.kind === 'D'}
+                    onOpen={() => patch({ peek: true })}
+                  />
+                )}
                 {word.sentence && (
                   <SentenceView
                     key={`${stats.n}-${word.id}`}
@@ -433,8 +573,17 @@ export function Drill({
               </>
             )}
           </div>
-          {picked ? (
-            <button className="btn primary next" autoFocus onClick={() => next()}>
+          {asking ? null : wrongWord && retry !== 'done' ? (
+            <>
+              <button className="btn skip" onClick={() => next()}>
+                {t('drill.next')}
+              </button>
+              <button key="again" className="btn primary next" autoFocus onClick={askAgain}>
+                {t('drill.askAgain')}
+              </button>
+            </>
+          ) : picked ? (
+            <button key="next" className="btn primary next" autoFocus onClick={() => next()}>
               {t('drill.next')}
             </button>
           ) : (

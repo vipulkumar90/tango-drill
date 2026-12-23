@@ -582,9 +582,6 @@ textarea {
   color: var(--ink);
   line-height: 1.5;
 }
-.option .face .big + .meaning {
-  display: none;
-}
 .option:disabled {
   cursor: default;
   color: var(--ink);
@@ -637,25 +634,67 @@ textarea {
   font-size: var(--t-xl);
   line-height: 1.9;
 }
-.wordcard .reading-line {
-  color: var(--muted);
-}
-.wordcard .reading-line span {
-  margin-left: var(--s2);
-}
 .mark-note {
   font-size: var(--t-sm);
   color: var(--muted);
 }
-/* furigana state: colour/opacity always change; movement only when motion is allowed */
-.wordcard[data-rt='off'] rt,
-.wordcard[data-rt='leave'] rt {
-  opacity: 0;
-  transition: opacity 150ms linear;
+/* the reading sits under the kanji, small, so the kanji is what gets read */
+.reading-line {
+  font-size: var(--t-base);
+  color: var(--muted);
 }
-.wordcard[data-rt='on'] rt,
-.wordcard[data-rt='enter'] rt {
-  opacity: 1;
+.reading-btn {
+  justify-self: start;
+  white-space: nowrap;
+}
+/* look-alike compare after a wrong kanji */
+.compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--s3);
+}
+.cmp {
+  min-width: 0;
+  display: grid;
+  gap: var(--s1);
+  align-content: start;
+  padding: var(--s3);
+  border: 2px solid var(--ok);
+  border-radius: var(--r);
+  background: var(--surface);
+}
+.cmp-bad {
+  border: 2px dashed var(--bad);
+}
+.cmp-label {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  font-size: var(--t-sm);
+  color: var(--ok);
+}
+.cmp-bad .cmp-label {
+  color: var(--bad);
+}
+.cmp .huge {
+  font-family: var(--display);
+  font-size: var(--t-xl);
+  line-height: 1.3;
+}
+.cmp-diff {
+  text-decoration: underline 3px solid var(--shu);
+  text-underline-offset: 6px;
+}
+.cmp-kanji {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: var(--t-sm);
+  color: var(--muted);
+}
+.skip {
+  justify-self: start;
+  white-space: nowrap;
 }
 .sentence {
   font-size: var(--t-lg);
@@ -670,18 +709,6 @@ mark {
   text-decoration-skip-ink: none;
 }
 
-@keyframes rt-out {
-  to {
-    opacity: 0;
-    transform: translateY(6px);
-  }
-}
-@keyframes rt-in {
-  from {
-    opacity: 0;
-    transform: translateY(-6px);
-  }
-}
 @keyframes card-in {
   from {
     opacity: 0;
@@ -762,13 +789,6 @@ mark {
   }
   .card > .seal.land {
     animation-delay: 60ms;
-  }
-  .wordcard[data-rt='leave'] rt {
-    opacity: 1;
-    animation: rt-out 700ms 500ms var(--ease-out) forwards;
-  }
-  .wordcard[data-rt='enter'] rt {
-    animation: rt-in 500ms var(--ease-out) both;
   }
 }
 
@@ -992,6 +1012,10 @@ mark {
     min-height: 52px;
     z-index: 3;
     box-shadow: 0 -8px 12px var(--bg);
+  }
+  /* clear of the fixed main button */
+  .skip {
+    margin-bottom: var(--s6);
   }
   .sentence {
     font-size: var(--t-base);

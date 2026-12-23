@@ -1,6 +1,6 @@
 # Tango Drill
 
-A Japanese vocabulary quiz that hides furigana word by word as you learn it. No AI API. Sign in with a PIN; the word library is shared and your progress is your own, kept in the cloud and cached in the browser.
+A Japanese vocabulary quiz that trains you to recognise the kanji, not the furigana above it. No AI API. Sign in with a PIN; the word library is shared and your progress is your own, kept in the cloud and cached in the browser.
 
 Live: https://tango-drill.career-bloom.workers.dev
 
@@ -36,7 +36,7 @@ Every word is filed as Level > Book > Chapter (for example N3 > Book 1 > Chap 2)
 
 ## How it drills
 
-Each word keeps a streak. Three correct answers in a row turn its furigana off, and a miss brings it back. Question types: kanji to meaning, reading to kanji and meaning, meaning to kanji, kanji to reading. Wrong options are real look-alike words: same script as the answer (katakana answers get katakana options), sharing a kanji or swapping in a similar-looking one, with similar length and okurigana, each with its own reading. Furigana is drawn only over kanji, never over kana. Keys 1 to 4 answer; Enter or Space moves on. English and Japanese UI, light and dark themes.
+The reading is shown the first time you meet a word. After that you see the kanji alone: the reading appears below it when you miss, or when you tap Show reading. Looking before you answer means the answer does not move the word forward. Three correct answers in a row without help, always including one on the reading, mark a word as read without help; a miss starts the count again. After a wrong kanji, the answer and your pick are shown side by side with what the differing kanji mean, and you can answer again with just those two. Question types: kanji to meaning, reading and meaning to kanji, meaning to kanji, kanji to reading. Wrong options are real look-alike words: same script as the answer (katakana answers get katakana options), sharing a kanji or swapping in a similar-looking one, with similar length and okurigana. In the word lists, furigana is drawn only over kanji, never over kana. Keys 1 to 4 answer; Enter or Space moves on. English and Japanese UI, light and dark themes.
 
 ## Accounts, roles and sync
 
@@ -45,7 +45,7 @@ There is no sign-up. The first admin is created once with a bootstrap token (see
 - **Admin**: everything a user can do, plus the Deck tab (add, edit, move, delete words), the Admin tab (users, PINs, audit log) and backup download/restore.
 - **User**: drills the shared library and sees Library and Words, read-only. No Deck or Admin tab.
 - **Shared library**: one word list for everyone, stored server-side (Cloudflare Worker with D1). Only admins can change it; the Worker enforces roles on every request, the hidden tabs are convenience only.
-- **Per-user progress**: each user's streaks and furigana state sync to their own profile, merged per word (the newer answer wins). Pushes happen a few seconds after a change and when the tab becomes visible.
+- **Per-user progress**: each user's streaks sync to their own profile, merged per word (the newer answer wins). Pushes happen a few seconds after a change and when the tab becomes visible.
 - **Offline**: the library and your progress are cached in the browser (`td-lib`, `td-progress-<id>`). If the server cannot be reached (network error, timeout after 6 s, server outage) and you signed in before, the app opens from the cache with an "Offline" badge and retries when the browser goes online or the tab is shown again. An expired or revoked session (401) always returns to the login screen. Drilling offline keeps working; progress syncs later.
 - **Logout** removes your local progress, queue, scope, the cached library and the cached session from the browser.
 
