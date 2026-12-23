@@ -125,3 +125,39 @@ describe('memory hint', () => {
     expect(el.querySelector('.hints')).toBeNull()
   })
 })
+
+describe('book sentence with a blank', () => {
+  const card = () => el.querySelector('.prompt')!
+  it.each(['B', 'C'] as const)(
+    'kind %s: blank, filled after answering, blank again in the retry',
+    async (kind) => {
+      await mount(kind)
+      expect(el.querySelectorAll('.blank')).toHaveLength(1)
+      expect(card().textContent).not.toContain(word.kanji)
+      expect(card().textContent).toContain(word.meaning)
+      await pick(false, word.kanji)
+      expect(card().querySelector('mark')!.textContent).toBe(word.kanji)
+      expect(button('Show example')).toBeUndefined()
+      await click(button('Ask me again'))
+      expect(el.querySelectorAll('.blank')).toHaveLength(1)
+      expect(card().textContent).not.toContain(word.kanji)
+      await pick(true, word.kanji)
+      expect(card().querySelector('mark')!.textContent).toBe(word.kanji)
+    },
+  )
+  it('other questions, and words without a usable sentence, keep the plain form', async () => {
+    await mount('D')
+    expect(el.querySelector('.cloze')).toBeNull()
+    await act(async () => root?.unmount())
+    el.remove()
+    const text = word.sentence
+    word.sentence = ''
+    try {
+      await mount('C')
+      expect(el.querySelector('.cloze')).toBeNull()
+      expect(el.querySelector('#q-title')!.textContent).toBe('Which word means this?')
+    } finally {
+      word.sentence = text
+    }
+  })
+})

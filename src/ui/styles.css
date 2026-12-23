@@ -734,6 +734,25 @@ textarea {
   border-top: 1px solid var(--line);
   padding-top: var(--s3);
 }
+.cloze {
+  font-size: var(--t-lg);
+  line-height: 1.8;
+}
+/* one width for every word, so the blank does not tell how long the answer is */
+.blank {
+  padding-inline: 1.8em;
+  margin-inline: 0.2em;
+  border: 2px dashed var(--shu);
+  border-radius: 4px;
+}
+/* with a sentence above them, the reading and meaning are only a cue */
+.card.has-cloze .face .big,
+.card.has-cloze .face .meaning {
+  font-family: inherit;
+  font-size: var(--t-base);
+  line-height: 1.5;
+  color: var(--muted);
+}
 mark {
   background: none;
   color: inherit;

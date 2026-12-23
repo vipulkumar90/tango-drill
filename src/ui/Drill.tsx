@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import type { Face, Option, Progress, Question, Word, WordState } from '../lib/types'
 import { FURIGANA_OFF_STREAK } from '../lib/types'
 import { buildQuestion } from '../lib/question'
 import { kanjiOf, loadKanjiTable, type KanjiTable } from '../lib/cards'
 import { shuffle } from '../lib/distractors/util'
+import { clozeOf } from '../lib/cloze'
 import { dictWord } from '../lib/similar'
 import {
   applyAnswer,
@@ -242,6 +243,28 @@ function Options({
   )
 }
 
+/** The example sentence with a blank for the word; `fill` puts the word in once it is answered. */
+function Cloze({ parts, fill }: { parts: string[]; fill?: string }) {
+  const t = useT()
+  return (
+    <p className="jp cloze" lang="ja">
+      {parts.map((p, i) => (
+        <Fragment key={i}>
+          {i > 0 &&
+            (fill ? (
+              <mark>{fill}</mark>
+            ) : (
+              <span className="blank" role="img" aria-label={t('drill.blank')}>
+                &nbsp;
+              </span>
+            ))}
+          {p}
+        </Fragment>
+      ))}
+    </p>
+  )
+}
+
 /** Example sentence: shown at once, or behind a tap (setting `sentence`). Remounted per question. */
 function SentenceView({ word, always }: { word: Word; always: boolean }) {
   const t = useT()
@@ -432,6 +455,8 @@ export function Drill({
         : kanjiOf(word.kanji)
       : []
   const asking = Array.isArray(retry)
+  // kanji questions (B, C) are asked inside the book sentence when the word can be blanked out of it
+  const cloze = word && (q.kind === 'B' || q.kind === 'C') ? clozeOf(word) : null
   const askAgain = () =>
     patch({
       retry: shuffle(
@@ -500,10 +525,12 @@ export function Drill({
       </div>
 
       <div className="stage">
-        <div className="card prompt" key={`${stats.n}-${q.wordId}`}>
+        <div className={`card prompt${cloze ? ' has-cloze' : ''}`} key={`${stats.n}-${q.wordId}`}>
           <h2 id="q-title" className="qtitle">
-            {t(`drill.q.${q.kind}` as 'drill.q.A')}
+            {t(cloze ? 'drill.q.cloze' : (`drill.q.${q.kind}` as 'drill.q.A'))}
           </h2>
+          {/* the retry asks the same thing again, so the blank opens again too */}
+          {cloze && <Cloze parts={cloze} fill={picked && !asking ? word!.kanji : undefined} />}
           <FaceView f={q.prompt} />
           {word && canPeek && !picked && (
             <Reading
@@ -579,7 +606,7 @@ export function Drill({
                   />
                 )}
                 {hintFor.length > 0 && <Hints kanji={hintFor} />}
-                {word.sentence && (
+                {word.sentence && !cloze && (
                   <SentenceView
                     key={`${stats.n}-${word.id}`}
                     word={word}
