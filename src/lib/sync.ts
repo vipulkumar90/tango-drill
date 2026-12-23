@@ -30,12 +30,23 @@ export function pendingEntries(local: Progress, marker: string, remote: Progress
   }
   return out
 }
-/** Oldest-first slices so the marker can advance chunk by chunk and stay under the server body cap. */
-export function chunkByLastAt(p: Progress, size = 2000): Progress[] {
+const utf8 = new TextEncoder()
+/** Oldest-first slices so the marker can advance chunk by chunk and stay under the server body cap (512 kB). */
+export function chunkByLastAt(p: Progress, size = 2000, maxBytes = 450_000): Progress[] {
   const ids = Object.keys(p).sort((a, b) => (p[a]!.lastAt < p[b]!.lastAt ? -1 : 1))
   const out: Progress[] = []
-  for (let i = 0; i < ids.length; i += size)
-    out.push(Object.fromEntries(ids.slice(i, i + size).map((id) => [id, p[id]!])))
+  let n = size
+  let bytes = 0
+  for (const id of ids) {
+    const b = utf8.encode(JSON.stringify({ [id]: p[id] })).length
+    if (n >= size || bytes + b > maxBytes) {
+      out.push({})
+      n = bytes = 0
+    }
+    out.at(-1)![id] = p[id]!
+    n++
+    bytes += b
+  }
   return out
 }
 /** Logout gate: leave only if the flush was confirmed by the server or the user accepts losing the tail. */

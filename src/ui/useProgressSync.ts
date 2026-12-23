@@ -26,16 +26,19 @@ export function useProgressSync(progress: Progress, apply: (merged: Progress) =>
   const inflight = useRef<Promise<boolean> | null>(null)
   const markRef = useRef(mark)
   const lastPull = useRef(0)
+  const alive = useRef(true) // false once unmounted: storage and cookie may belong to another user by then
   const runRef = useRef<(pull?: boolean) => Promise<boolean>>(async () => false)
 
   const run = useCallback(async (pull = false): Promise<boolean> => {
     window.clearTimeout(timer.current)
     if (inflight.current) await inflight.current.catch(() => {})
+    if (!alive.current) return false
     const go = async () => {
       try {
         let remote: Progress = {}
         if (pull) {
           remote = await api.progress()
+          if (!alive.current) return false
           lastPull.current = Date.now()
         }
         const merged = mergeProgress(latest.current.progress, remote)
@@ -43,6 +46,7 @@ export function useProgressSync(progress: Progress, apply: (merged: Progress) =>
           latest.current.apply(merged)
         for (const part of chunkByLastAt(pendingEntries(merged, markRef.current, remote))) {
           await api.putProgress(part)
+          if (!alive.current) return false
           markRef.current = Object.values(part).reduce(
             (m, s) => (s.lastAt > m ? s.lastAt : m),
             markRef.current,
@@ -66,6 +70,7 @@ export function useProgressSync(progress: Progress, apply: (merged: Progress) =>
         setState('ok')
         return true
       } catch (e) {
+        if (!alive.current) return false
         const status = e instanceof api.ApiError ? e.status : 0
         // a 401 is handled by the session layer; other 4xx will not heal by retrying
         const refused =
@@ -83,6 +88,10 @@ export function useProgressSync(progress: Progress, apply: (merged: Progress) =>
     } finally {
       if (inflight.current === p) inflight.current = null
     }
+  }, [])
+  useEffect(() => {
+    alive.current = true
+    return () => void (alive.current = false)
   }, [])
   useEffect(() => {
     runRef.current = run

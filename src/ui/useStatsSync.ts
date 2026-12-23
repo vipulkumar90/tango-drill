@@ -22,6 +22,7 @@ export function useStatsSync() {
   const [confirmedJson, setConfirmedJson] = useState('')
   const timer = useRef(0)
   const inflight = useRef<Promise<boolean> | null>(null)
+  const alive = useRef(true) // false once unmounted: storage and cookie may belong to another user by then
   const runRef = useRef<(pull?: boolean) => Promise<boolean>>(async () => false)
 
   const set = useCallback((next: StatsBlob) => {
@@ -36,18 +37,21 @@ export function useStatsSync() {
     async (pull = false): Promise<boolean> => {
       window.clearTimeout(timer.current)
       if (inflight.current) await inflight.current.catch(() => {})
+      if (!alive.current) return false
       const go = async () => {
         try {
           const clean = normalizeStats(latest.current) // drops future days / clamps updatedAt the server would refuse
           if (JSON.stringify(clean) !== JSON.stringify(latest.current)) set(clean)
           // GET only at start / on focus / on retry; debounced pushes send local state (the server merges anyway)
           const remote = pull ? await api.stats() : null
+          if (!alive.current) return false
           const merged = remote ? mergeStats(latest.current, remote) : latest.current
           const sent = JSON.stringify(merged)
           if (!remote && sent === confirmed.current) return true // nothing new since the last confirmed PUT
           // the server already holds everything: no PUT (an idle page load is one call)
           const reply =
             remote && sent === JSON.stringify(remote) ? remote : await api.putStats(merged)
+          if (!alive.current) return false
           // the server's merge is authoritative; keep anything answered while the request was in flight
           set(mergeStats(latest.current, reply))
           confirmed.current = sent
@@ -55,6 +59,7 @@ export function useStatsSync() {
           setState('ok')
           return JSON.stringify(latest.current) === sent
         } catch (e) {
+          if (!alive.current) return false
           const status = e instanceof api.ApiError ? e.status : 0
           const refused =
             status >= 400 && status < 500 && status !== 401 && status !== 408 && status !== 429
@@ -74,6 +79,10 @@ export function useStatsSync() {
     },
     [set],
   )
+  useEffect(() => {
+    alive.current = true
+    return () => void (alive.current = false)
+  }, [])
   useEffect(() => {
     runRef.current = run
   }, [run])
