@@ -16,7 +16,7 @@ import { readAlone } from '../lib/stats'
 import { Ruby } from './Face'
 import { useT, type Key } from './i18n'
 import { Icon } from './icons'
-import { useLang } from './prefs'
+import { useLang, useLook } from './prefs'
 import { StampBook } from './Seal'
 import './me.css'
 
@@ -227,6 +227,7 @@ function KanjiSheet({
 export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin }: Props) {
   const t = useT()
   const [lang] = useLang()
+  const [look, setLook] = useLook()
   const [table, setTable] = useState<KanjiTable>({})
   const [open, setOpen] = useState<Card | null>(null)
   const [t0] = useState(() => Date.now())
@@ -541,6 +542,16 @@ export function Me({ deck, progress, blob, update, onStart, onDrill, onChangePin
       <div className="me-card me-wide">
         <h3>{t('me.settings')}</h3>
         <div className="me-set">
+          <Seg
+            legend={t('me.look')}
+            value={look}
+            options={[
+              ['ink', t('me.lookInk')],
+              ['plain', t('me.lookPlain')],
+            ]}
+            onChange={setLook}
+          />
+          {look === 'ink' && <p className="muted small">{t('me.lookNote')}</p>}
           <Seg
             legend={t('me.goalUnit')}
             value={blob.settings.goalUnit}

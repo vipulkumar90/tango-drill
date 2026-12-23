@@ -13,6 +13,7 @@ const K = {
   scope: 'td-scope',
   theme: 'td-theme',
   lang: 'td-lang',
+  look: 'td-look',
 } as const
 
 /** Per-user suffix for progress, queue and scope so two people on one browser never mix data. */
@@ -179,14 +180,14 @@ export function saveQueue(q: Queue): boolean {
   return write(kp('queue'), q)
 }
 
-export function loadPref(name: 'theme' | 'lang'): string | null {
+export function loadPref(name: 'theme' | 'lang' | 'look'): string | null {
   try {
     return localStorage.getItem(K[name])
   } catch {
     return null
   }
 }
-export function savePref(name: 'theme' | 'lang', v: string): boolean {
+export function savePref(name: 'theme' | 'lang' | 'look', v: string): boolean {
   try {
     localStorage.setItem(K[name], v)
     return true

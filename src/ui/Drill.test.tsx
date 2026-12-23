@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { Drill } from './Drill'
+import { useLook, type Look } from './prefs'
 import { SAMPLE_DECK } from '../data/sample'
 import { applyAnswer, buildProgress, kindFor } from '../lib/session'
 import type { Progress, QuestionKind, WordState } from '../lib/types'
@@ -17,7 +18,7 @@ const button = (text: string) =>
   [...el.querySelectorAll('button')].find((b) => b.textContent === text)
 
 /** Mounts a drill in which only `word` is due, `seen` answers in, and returns the recorded answers. */
-async function mount(kind: QuestionKind | 'first', miss = 0) {
+async function mount(kind: QuestionKind | 'first', miss = 0, streak = 0) {
   localStorage.clear()
   const past = new Date(Date.now() - 864e5 * 3).toISOString()
   const p: Progress = buildProgress(SAMPLE_DECK, {}, past)
@@ -29,7 +30,7 @@ async function mount(kind: QuestionKind | 'first', miss = 0) {
   // other words are out of the way: already answered and due next year
   const later = new Date(Date.now() + 864e5 * 365).toISOString()
   for (const w of SAMPLE_DECK) p[w.id] = { ...p[w.id]!, seen: 1, ivl: 30, dueAt: later }
-  p[word.id] = { ...s, miss }
+  p[word.id] = { ...s, miss, ...(streak && { streak }) }
   const onAnswer = vi.fn<(ok: boolean, last: number, after: WordState) => void>()
   el = document.createElement('div')
   document.body.append(el)
@@ -159,5 +160,79 @@ describe('book sentence with a blank', () => {
     } finally {
       word.sentence = text
     }
+  })
+})
+
+describe('Paper & Glow', () => {
+  /** Flips the saved style the way the setting on the Me tab does. */
+  async function setLook(v: Look) {
+    let set!: (v: Look) => void
+    const Probe = () => {
+      const [, setter] = useLook()
+      set = setter
+      return null
+    }
+    const r = createRoot(document.createElement('div'))
+    await act(async () => r.render(<Probe />))
+    await act(async () => set(v))
+    await act(async () => r.unmount())
+  }
+  afterEach(() => setLook('ink'))
+  const win = () => el.querySelector('.win')
+
+  it('the third unaided read in a row opens the moment; Escape shows the answer, Next goes on', async () => {
+    const onAnswer = await mount('C', 0, 2)
+    await pick(true, word.kanji)
+    expect(win()!.textContent).toContain(word.kanji)
+    expect(win()!.textContent).toContain('This word is yours.')
+    expect(document.activeElement).toBe(el.querySelector('.win-next'))
+    await act(async () => {
+      win()!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    })
+    expect(win()).toBeNull()
+    expect(el.querySelector('.verdict')!.textContent).toContain('Correct')
+    expect(onAnswer).toHaveBeenCalledTimes(1)
+    await act(async () => root?.unmount())
+    el.remove()
+    await mount('C', 0, 2)
+    await pick(true, word.kanji)
+    await click(el.querySelector('.win-next'))
+    expect(win()).toBeNull()
+  })
+  it('no moment after a wrong, an earlier or a helped answer', async () => {
+    for (const [streak, right, help] of [
+      [2, false, false],
+      [1, true, false],
+      [2, true, true],
+    ] as const) {
+      await mount('C', 0, streak)
+      if (help) await click(button('Show reading'))
+      await pick(right, word.kanji)
+      expect(win()).toBeNull()
+      await act(async () => root?.unmount())
+      el.remove()
+    }
+    await mount('C')
+  })
+  it('a word missed five times is a boss until it is won', async () => {
+    await mount('C', 4, 2)
+    expect(el.querySelector('.boss')).toBeNull()
+    await act(async () => root?.unmount())
+    el.remove()
+    await mount('C', 5, 2)
+    expect(el.querySelector('.boss-tag')!.textContent).toBe('Boss word · beat you 5 times')
+    expect(el.textContent).toContain('One more to win')
+    await pick(true, word.kanji)
+    expect(win()!.textContent).toContain('It beat you 5 times. Now it is yours.')
+  })
+  it('the normal style has neither, and the choice is saved', async () => {
+    await setLook('plain')
+    expect(document.documentElement.dataset.look).toBe('plain')
+    expect(localStorage.getItem('td-look')).toBe('plain')
+    await mount('C', 7, 2)
+    expect(el.querySelector('.boss, .boss-tag')).toBeNull()
+    await pick(true, word.kanji)
+    expect(win()).toBeNull()
+    expect(el.textContent).toContain('3 in a row without help')
   })
 })

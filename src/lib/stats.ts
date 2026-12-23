@@ -16,6 +16,8 @@ import { INBOX, LEVELS, pathOf } from './tree'
 export type Stage = 'new' | 'learning' | 'known' | 'mastered'
 /** Honest mastery: box 5 AND answered correctly on 3 different days. Old states without `d` are never mastered. */
 export const isMastered = (s: WordState) => s.box === 5 && (s.d ?? 0) >= 3
+/** Boss word: missed often and still not read without help. */
+export const isBoss = (s: WordState) => s.furigana && s.miss >= 5
 export const isLeech = (s: WordState) => s.miss >= 4 && s.miss > s.correct / 2
 export const isKnown = (s?: WordState) => !!s && s.seen > 0 && s.box >= 3
 export const isDue = (s: WordState | undefined, now: Now) =>

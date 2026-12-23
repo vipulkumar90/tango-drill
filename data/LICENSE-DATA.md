@@ -14,4 +14,4 @@ Rebuild: `node scripts/build-kanji-cards.mjs <raw>` (kanji-cards.json), `node sc
 
 ## Sound credits
 
-`public/sounds/*.mp3` are Kenney interface/impact/UI audio (https://kenney.nl, CC0), obtained through soundcn (https://github.com/kapishdima/soundcn, MIT). No attribution required; credited as a courtesy. Fonts in `public/fonts/` are subsets of Zen Kaku Gothic New and Dela Gothic One (SIL OFL 1.1).
+`public/sounds/*.mp3` are Kenney interface/impact/UI audio (https://kenney.nl, CC0), obtained through soundcn (https://github.com/kapishdima/soundcn, MIT). No attribution required; credited as a courtesy. Fonts in `public/fonts/` are subsets of Zen Kaku Gothic New, Dela Gothic One and Yuji Boku (`brush-*.woff2`; Copyright 2021 The Yuji Project Authors, https://github.com/Kinutafontfactory/Yuji), all SIL OFL 1.1 (https://openfontlicense.org).

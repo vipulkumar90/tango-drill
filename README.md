@@ -23,6 +23,7 @@ To build a deck from a book page, photograph it and send it to ChatGPT with the 
 
 ## New in P9
 
+- **Paper & Glow**: two illustrated styles, Paper (light) and Glow (dark). Words missed five times or more become boss words, and the third unaided read in a row wins the word with a full-screen brush-and-seal moment. Me > Settings > Style turns it off.
 - **New look**: calmer palette, Dela Gothic One for the prompt word and brand, Zen Kaku Gothic New for text, hanko-style seal. Fonts are small self-hosted subsets (about 400 KB for everything, loaded lazily with a system Japanese fallback for rare kanji).
 - **Safety**: library history with typed-confirmation restore, a confirm step before a shrinking upload, full JSON backup, and undo.
 - **Stats and goals**: a private Me tab with a daily goal (minutes or reviews, default 10), streak with earned freezes and a comeback bonus, XP and level, 7-day review forecast, weak spots and 15 achievements. Mastery is honest: a word's interval only grows when it is due.
@@ -57,7 +58,7 @@ Look-alike options come from a precomputed table (`src/data/neighbours.bin`, top
 
 This app uses the JMdict/EDICT, KANJIDIC and KRADFILE files of the Electronic Dictionary Research and Development Group (https://www.edrdg.org), under CC BY-SA 4.0 (https://www.edrdg.org/edrdg/licence.html). Kanji phonetic and homonym additions by Uros O. (kanjium, https://github.com/mifunetoshiro/kanjium, CC BY-SA 4.0). KanjiVG by Ulrich Apel, CC BY-SA 3.0. The derived data is released under CC BY-SA 4.0, see `data/LICENSE-DATA.md`.
 
-Sound effects: five short CC0 sounds by Kenney (https://kenney.nl), picked via soundcn (https://github.com/kapishdima/soundcn, MIT), in `public/sounds/`. Fonts: Zen Kaku Gothic New and Dela Gothic One (SIL OFL), subset by `scripts/subset-fonts.py`.
+Sound effects: five short CC0 sounds by Kenney (https://kenney.nl), picked via soundcn (https://github.com/kapishdima/soundcn, MIT), in `public/sounds/`. Fonts: Zen Kaku Gothic New and Dela Gothic One (SIL OFL), subset by `scripts/subset-fonts.py`; Yuji Boku (SIL OFL) for the mastery moment, cut by `scripts/brush-font.py`. The ink art is drawn by `scripts/ink-art.mjs`.
 
 Rebuild with `node scripts/build-dict.mjs <raw folder>` (word list) and `node scripts/build-neighbours.mjs <raw folder with jm/ and kd/>` (neighbour table).
 

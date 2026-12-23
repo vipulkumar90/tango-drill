@@ -28,7 +28,9 @@ import { HINT_MISSES } from '../lib/hints'
 import { Hints } from './Hints'
 import { ReadAlone } from './ReadAlone'
 import { Seal, StampBook } from './Seal'
-import type { ReadAloneStats } from '../lib/stats'
+import { isBoss, type ReadAloneStats } from '../lib/stats'
+import { useLook } from './prefs'
+import { Win } from './Win'
 
 interface Cur {
   q: Question
@@ -40,6 +42,8 @@ interface Cur {
   helped: boolean
   /** After a wrong kanji: the same question again with only the two look-alikes. Practice only, never scored. */
   retry?: Option[] | 'done'
+  /** The full-screen moment of a won word was tapped away. */
+  winSeen?: boolean
 }
 interface Props {
   deck: Word[]
@@ -296,6 +300,7 @@ export function Drill({
   ephemeral,
 }: Props) {
   const t = useT()
+  const ink = useLook()[0] === 'ink'
   const lastRef = useRef(0)
   useEffect(() => {
     lastRef.current = Date.now()
@@ -331,7 +336,8 @@ export function Drill({
     if (!ephemeral) saveQueue(queue)
     onAnswer?.(opt.correct, lastRef.current, after)
     lastRef.current = Date.now()
-    playSound(opt.correct ? 'correct' : 'wrong', sound)
+    const won = ink && cur.st.furigana && !after.furigana
+    playSound(won ? 'stamp' : opt.correct ? 'correct' : 'wrong', sound)
     setStats((s) => ({
       n: s.n + 1,
       ok: s.ok + (opt.correct ? 1 : 0),
@@ -356,6 +362,15 @@ export function Drill({
       setSession({ cur: null, err: e instanceof Error ? e.message : String(e), queue })
     }
   }
+
+  // one right answer away from winning the word: fetch the brush letters now, so the moment does not wait for them
+  const almost =
+    ink && cur?.st.furigana && cur.st.streak === FURIGANA_OFF_STREAK - 1
+      ? (deck.find((w) => w.id === cur.q.wordId)?.kanji ?? '')
+      : ''
+  useEffect(() => {
+    if (almost) document.fonts?.load("1em 'Yuji Boku'", almost + '読').catch(() => {})
+  }, [almost])
 
   // Number keys answer; Enter/Space advance. Latest closure via ref-free re-subscribe.
   useEffect(() => {
@@ -472,6 +487,7 @@ export function Drill({
         : null
     : null
   const shown = after ?? st
+  const boss = ink && isKanjiWord && isBoss(st)
   const pct = stats.n ? Math.round((stats.ok / stats.n) * 100) : null
   const railHist = stats.hist
   const counts = queueCounts(progress, queue, now(), newDone)
@@ -525,7 +541,11 @@ export function Drill({
       </div>
 
       <div className="stage">
-        <div className={`card prompt${cloze ? ' has-cloze' : ''}`} key={`${stats.n}-${q.wordId}`}>
+        <div
+          className={`card prompt${cloze ? ' has-cloze' : ''}${boss ? ' boss' : ''}`}
+          key={`${stats.n}-${q.wordId}`}
+        >
+          {boss && <p className="boss-tag">{t('boss.tag', { n: st.miss })}</p>}
           <h2 id="q-title" className="qtitle">
             {t(cloze ? 'drill.q.cloze' : (`drill.q.${q.kind}` as 'drill.q.A'))}
           </h2>
@@ -557,12 +577,14 @@ export function Drill({
               <span className="pip-label">
                 {first && !picked
                   ? t('drill.firstNote')
-                  : shown.furigana
-                    ? t('drill.toDrop', {
-                        n: Math.min(shown.streak, FURIGANA_OFF_STREAK),
-                        m: FURIGANA_OFF_STREAK,
-                      })
-                    : t('drill.toReturn')}
+                  : boss && shown.furigana && shown.streak === FURIGANA_OFF_STREAK - 1
+                    ? t('boss.last')
+                    : shown.furigana
+                      ? t('drill.toDrop', {
+                          n: Math.min(shown.streak, FURIGANA_OFF_STREAK),
+                          m: FURIGANA_OFF_STREAK,
+                        })
+                      : t('drill.toReturn')}
               </span>
             </div>
           )}
@@ -634,6 +656,17 @@ export function Drill({
           )}
         </div>
       </div>
+      {ink && change === 'off' && word && !cur.winSeen && (
+        <Win
+          word={word}
+          boss={boss ? st.miss : 0}
+          onNext={() => next()}
+          onClose={() => {
+            patch({ winSeen: true })
+            requestAnimationFrame(() => document.querySelector<HTMLElement>('.next')?.focus())
+          }}
+        />
+      )}
     </section>
   )
 }

@@ -1,0 +1,305 @@
+/* Paper & Glow: only under data-look="ink". Light = Paper, dark = Glow. Without it the normal look is untouched.
+   Vermilion stays rare on purpose: progress, boss words and the moment a word is won. */
+@import './ink/brush.css';
+
+[data-look='ink'][data-theme='light'] {
+  --bg: #eef2ee;
+  --surface: #ffffff;
+  --ink: #0f1214;
+  --on-ink: #ffffff;
+  --muted: #4c545a;
+  --shu: #d4321a;
+  --shu-ink: #b32a14;
+  --paper-shadow: 0 2px 0 rgb(15 18 20 / 0.12), 0 18px 28px -20px rgb(15 18 20 / 0.55);
+  --backdrop: linear-gradient(155deg, #ffffff 0%, transparent 46%), url('./ink/washi.svg');
+}
+[data-look='ink'][data-theme='dark'] {
+  --bg: #070b10;
+  --surface: #101821;
+  --ink: #f6f2ea;
+  --on-ink: #0a0e13;
+  --muted: #9dabb6;
+  --shu: #ff5a2e;
+  --on-shu: #160703;
+  --shu-ink: #ff7d5a;
+  --line: color-mix(in srgb, #a9c4d8 24%, transparent);
+  --paper-shadow: inset 0 1px 0 rgb(190 215 235 / 0.16), 0 22px 40px -26px #000;
+  --backdrop:
+    radial-gradient(90% 46% at 100% 0%, rgb(255 90 46 / 0.2), transparent 70%),
+    radial-gradient(120% 60% at 0% 100%, rgb(40 84 116 / 0.34), transparent 72%);
+}
+[data-look='ink'] body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background: var(--backdrop);
+  pointer-events: none;
+}
+
+/* question card: a brushed ink line on paper, a lit edge in the dark */
+[data-look='ink'][data-theme='light'] .prompt {
+  border-color: transparent;
+}
+[data-look='ink'][data-theme='light'] .prompt::before,
+[data-look='ink'] .prompt.boss::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  background: url('./ink/frame-paper.svg') center / 100% 100% no-repeat;
+  pointer-events: none;
+}
+[data-look='ink'][data-theme='dark'] .prompt {
+  background: linear-gradient(160deg, #18242f, #0d141b 62%);
+}
+[data-look='ink'][data-theme='light'] .option {
+  border-color: color-mix(in srgb, var(--ink) 62%, transparent);
+  box-shadow: 0 2px 0 rgb(15 18 20 / 0.14);
+}
+[data-look='ink'][data-theme='dark'] .option {
+  background: linear-gradient(180deg, #15202a, #0f1820);
+}
+/* bright kanji that seem lit from within */
+[data-look='ink'][data-theme='dark'] :is(.option, .card) .big,
+[data-look='ink'][data-theme='dark'] .cloze {
+  text-shadow: 0 0 22px rgb(214 232 246 / 0.42);
+}
+[data-look='ink'] .option .face .big {
+  font-size: calc(var(--t-lg) * 1.08);
+}
+[data-look='ink'] .option.right {
+  background: var(--wash-ok);
+  border-color: var(--ok);
+  box-shadow: 0 0 26px -4px color-mix(in srgb, var(--ok) 60%, transparent);
+}
+[data-look='ink'] .option.wrong {
+  background: var(--wash-bad);
+  border-color: var(--bad);
+  box-shadow: none;
+}
+[data-look='ink'][data-theme='dark'] .pip.on {
+  box-shadow: 0 0 9px -1px color-mix(in srgb, var(--shu) 70%, transparent);
+}
+[data-look='ink'] .stop {
+  border-radius: 3px;
+}
+
+/* boss word: missed five times or more and still not read without help */
+[data-look='ink'] .prompt.boss {
+  border-color: transparent;
+  padding-top: calc(var(--s5) + var(--s3));
+  margin-top: var(--s2);
+}
+[data-look='ink'] .prompt.boss::before {
+  inset: -6px;
+}
+[data-look='ink'][data-theme='light'] .prompt.boss {
+  box-shadow: 0 16px 24px -18px rgb(15 18 20 / 0.7);
+}
+[data-look='ink'][data-theme='light'] .prompt.boss::before {
+  background-image: url('./ink/boss-paper.svg');
+}
+[data-look='ink'][data-theme='dark'] .prompt.boss {
+  background:
+    radial-gradient(80% 70% at 100% 100%, rgb(255 90 46 / 0.26), transparent 70%),
+    linear-gradient(160deg, #1d1c20, #0c1015 62%);
+  box-shadow: 0 0 46px -8px rgb(255 90 46 / 0.6);
+}
+[data-look='ink'][data-theme='dark'] .prompt.boss::before {
+  background-image: url('./ink/boss-glow.svg');
+}
+[data-look='ink'] .prompt.boss::after {
+  content: '';
+  position: absolute;
+  right: -10px;
+  bottom: -18px;
+  width: 150px;
+  height: 75px;
+  background: url('./ink/slash.svg') center / contain no-repeat;
+  pointer-events: none;
+}
+.boss-tag {
+  position: absolute;
+  top: -14px;
+  left: var(--s4);
+  z-index: 1;
+  padding: 3px var(--s4);
+  background: var(--shu);
+  color: var(--on-shu);
+  font-size: var(--t-sm);
+  font-weight: 700;
+  line-height: 1.5;
+  clip-path: polygon(0 22%, 3% 0, 98% 6%, 100% 40%, 97% 62%, 100% 92%, 40% 100%, 2% 94%, 4% 60%);
+}
+
+/* the moment a word is won */
+.win {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 1fr);
+  gap: var(--s4);
+  padding: calc(env(safe-area-inset-top) + var(--s5)) var(--s5)
+    calc(env(safe-area-inset-bottom) + var(--s5));
+  overflow: hidden;
+  outline: none;
+  background-color: var(--bg);
+  background-image: var(--backdrop);
+}
+/* nothing behind the moment can be seen, read out or focused */
+.drill:has(> .win) > :not(.win) {
+  visibility: hidden;
+}
+[data-theme='dark'] .win {
+  background-image:
+    radial-gradient(60% 34% at 62% 56%, rgb(255 90 46 / 0.4), transparent 72%), var(--backdrop);
+}
+.win-word {
+  --size: min(calc(62dvh / var(--n)), 46vw, 15rem);
+  position: relative;
+  place-self: center;
+  display: grid;
+  justify-items: center;
+  font-family: 'Yuji Boku', var(--display);
+  font-size: var(--size);
+  line-height: 1.05;
+  color: var(--ink);
+}
+[data-theme='dark'] .win-word {
+  text-shadow:
+    0 0 14px rgb(255 236 214 / 0.5),
+    0 0 60px rgb(255 120 70 / 0.5);
+}
+.win-bar {
+  display: block;
+  font-style: normal;
+  transform: rotate(90deg);
+}
+.win-seal {
+  position: absolute;
+  z-index: 1;
+  right: -58px;
+  bottom: -30px;
+  width: 92px;
+  height: 92px;
+  display: grid;
+  place-items: center;
+  border: 5px solid var(--shu);
+  border-radius: 10px;
+  outline: 2px solid var(--on-shu);
+  outline-offset: -9px;
+  background: var(--shu);
+  color: var(--on-shu);
+  font-size: 60px;
+  font-weight: 400;
+  line-height: 1;
+  text-shadow: none;
+  transform: rotate(-9deg);
+}
+.win-word::after {
+  content: '';
+  position: absolute;
+  right: -152px;
+  bottom: -124px;
+  width: 280px;
+  height: 280px;
+  background: url('./ink/splash.svg') center / contain no-repeat;
+}
+.win-boss::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    url('./ink/slash.svg') left -30px top 6% / 330px no-repeat,
+    url('./ink/slash.svg') right -60px bottom 26% / 380px no-repeat;
+}
+.win-text {
+  position: relative;
+  display: grid;
+  gap: var(--s1);
+  justify-items: center;
+  text-align: center;
+  font-size: var(--t-lg);
+  line-height: 1.5;
+}
+.win-reading {
+  font-weight: 700;
+}
+.win-line {
+  font-weight: 700;
+  color: var(--shu-ink);
+  margin-block: var(--s2) var(--s3);
+}
+.win-next {
+  width: min(100%, 360px);
+  min-height: 52px;
+  background: var(--ink);
+  color: var(--on-ink);
+  border-color: var(--ink);
+}
+@keyframes win-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes win-word {
+  from {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+@keyframes win-seal {
+  from {
+    opacity: 0;
+    transform: rotate(-22deg) scale(2.3);
+  }
+}
+@keyframes win-hit {
+  30% {
+    transform: translate(3px, 5px);
+  }
+  60% {
+    transform: translate(-2px, -2px);
+  }
+}
+@keyframes win-splash {
+  from {
+    opacity: 0;
+    transform: scale(0.35);
+  }
+}
+@keyframes cut {
+  from {
+    clip-path: inset(0 100% 0 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .win {
+    animation: win-in 160ms ease-out both;
+  }
+  .win-word > span {
+    animation: win-word 320ms 80ms var(--ease-out) both;
+  }
+  .win-seal {
+    animation: win-seal 200ms 460ms cubic-bezier(0.5, 0, 0.9, 0.6) both;
+  }
+  .win-word {
+    animation: win-hit 180ms 650ms ease-out;
+  }
+  .win-word::after {
+    animation: win-splash 260ms 640ms var(--ease-out) both;
+  }
+  .win-text {
+    animation: win-in 260ms 760ms ease-out both;
+  }
+  .win-boss::before {
+    animation: cut 220ms 240ms ease-in both;
+  }
+  [data-look='ink'] .prompt.boss::after {
+    animation: cut 260ms 240ms ease-in both;
+  }
+}

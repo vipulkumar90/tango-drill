@@ -3,9 +3,11 @@ import { loadPref, savePref } from '../lib/storage'
 
 export type Lang = 'en' | 'ja'
 export type Theme = 'light' | 'dark'
+/** ink = Paper (light) and Glow (dark); plain = the normal look. */
+export type Look = 'ink' | 'plain'
 
 function makeStore<T extends string>(
-  name: 'theme' | 'lang',
+  name: 'theme' | 'lang' | 'look',
   read: (stored: string | null) => T,
   apply: (v: T) => void,
 ) {
@@ -43,6 +45,14 @@ const themeStore = makeStore<Theme>(
   (v) => void (document.documentElement.dataset.theme = v),
 )
 
+const lookStore = makeStore<Look>(
+  'look',
+  (s) => (s === 'plain' ? 'plain' : 'ink'),
+  (v) => void (document.documentElement.dataset.look = v),
+)
+
+export const useLook = () =>
+  [useSyncExternalStore(lookStore.subscribe, lookStore.get), lookStore.set] as const
 export const useLang = () =>
   [useSyncExternalStore(langStore.subscribe, langStore.get), langStore.set] as const
 export const useTheme = () =>
