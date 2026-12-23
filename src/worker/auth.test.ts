@@ -824,7 +824,7 @@ describe('progress', () => {
       `INSERT INTO words (id,kanji,reading,meaning,sentence) SELECT 'n'||value,'k','r','m','' FROM (WITH RECURSIVE g(value) AS (SELECT 1 UNION ALL SELECT value+1 FROM g WHERE value<20000) SELECT value FROM g)`,
     )
     w.raw.exec(
-      `INSERT INTO progress (user_id,word_id,state,updated_at) SELECT '${w.u1.id}','f'||value,'{}','x' FROM (WITH RECURSIVE g(value) AS (SELECT 1 UNION ALL SELECT value+1 FROM g WHERE value<19999) SELECT value FROM g)`,
+      `INSERT INTO progress (user_id,word_id,state,updated_at) SELECT '${w.u1.id}','n'||(value+1),'{}','x' FROM (WITH RECURSIVE g(value) AS (SELECT 1 UNION ALL SELECT value+1 FROM g WHERE value<19999) SELECT value FROM g)`,
     )
     expect((await put({ n1: { ...goodState, id: 'n1' } })).status).toBe(413)
     expect(
@@ -851,6 +851,32 @@ describe('progress', () => {
           })
         ).status,
       ).toBe(404)
+  })
+  it('progress of deleted words does not use up the row limit', async () => {
+    const w = await world()
+    w.raw.exec(
+      `INSERT INTO progress (user_id,word_id,state,updated_at) SELECT '${w.u1.id}','gone'||value,'{}','x' FROM (WITH RECURSIVE g(value) AS (SELECT 1 UNION ALL SELECT value+1 FROM g WHERE value<20000) SELECT value FROM g)`,
+    )
+    const body = { progress: { w1: goodState } }
+    const r = await call(w.env, '/api/progress', { method: 'PUT', cookie: w.user, body })
+    expect([r.status, r.json]).toEqual([200, { count: 1, dropped: 0 }])
+  })
+  it('same lastAt: the higher seen wins, as on the client; impossible dates are refused', async () => {
+    const w = await world()
+    const put = (o: object) =>
+      call(w.env, '/api/progress', {
+        method: 'PUT',
+        cookie: w.user,
+        body: { progress: { w1: { ...goodState, ...o } } },
+      })
+    const seen = async () =>
+      (await call(w.env, '/api/progress', { cookie: w.user })).json.progress.w1.seen
+    await put({ seen: 2 })
+    await put({ seen: 3 })
+    expect(await seen()).toBe(3)
+    await put({ seen: 2 })
+    expect(await seen()).toBe(3)
+    expect((await put({ seen: 9, lastAt: '2026-99-99T99:99:99Z' })).status).toBe(400)
   })
   it('rejects bad state, id mismatch, odd timestamps, future lastAt', async () => {
     const w = await world()

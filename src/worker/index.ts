@@ -898,7 +898,7 @@ async function putProgress(c: Ctx) {
   if (entries.length > MAX_LIB_WORDS) return fail(400, 'bad_progress')
   const maxAt = Date.now() + DAY
   for (const [, st] of entries)
-    if (st.lastAt !== '' && (!ISO_RE.test(st.lastAt) || Date.parse(st.lastAt) > maxAt))
+    if (st.lastAt !== '' && (!ISO_RE.test(st.lastAt) || !(Date.parse(st.lastAt) <= maxAt)))
       return fail(400, 'bad_progress')
   const uid = c.user!.id // never from the request
   const now = iso()
@@ -922,10 +922,17 @@ async function putProgress(c: Ctx) {
     for (const r of p.results) have.add(r.word_id)
   }
   const keep = entries.filter(([id, st]) => known.has(id) && st.lastAt !== '') // never-answered rows are not stored
-  const total = await run(c, 'SELECT COUNT(*) AS n FROM progress WHERE user_id = ?', uid).first<{
-    n: number
-  }>()
-  if ((total?.n ?? 0) + keep.filter(([id]) => !have.has(id)).length > MAX_PROGRESS_ROWS)
+  const added = keep.filter(([id]) => !have.has(id)).length
+  const count = async (extra = '') =>
+    (await run(c, `SELECT COUNT(*) AS n FROM progress WHERE user_id = ?${extra}`, uid).first<{
+      n: number
+    }>())!.n
+  // progress of deleted words does not use up the limit; that slower count runs only when the plain one is over it
+  if (
+    added &&
+    (await count()) + added > MAX_PROGRESS_ROWS &&
+    (await count(' AND word_id IN (SELECT id FROM words)')) + added > MAX_PROGRESS_ROWS
+  )
     return fail(413, 'too_many')
   for (let i = 0; i < keep.length; i += CHUNK)
     await c.env.DB.batch(
@@ -934,7 +941,9 @@ async function putProgress(c: Ctx) {
           c,
           `INSERT INTO progress (user_id, word_id, state, updated_at) VALUES (?,?,?,?)
            ON CONFLICT (user_id, word_id) DO UPDATE SET state = excluded.state, updated_at = excluded.updated_at
-           WHERE json_extract(excluded.state, '$.lastAt') > json_extract(progress.state, '$.lastAt')`,
+           WHERE json_extract(excluded.state, '$.lastAt') > json_extract(progress.state, '$.lastAt')
+              OR (json_extract(excluded.state, '$.lastAt') = json_extract(progress.state, '$.lastAt')
+                  AND json_extract(excluded.state, '$.seen') > json_extract(progress.state, '$.seen'))`,
           uid,
           id,
           JSON.stringify(st),
