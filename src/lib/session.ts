@@ -307,9 +307,10 @@ export function nextWordId(
   return out('')
 }
 
-/** "Learn more new words": raise today's limit by NEW_MORE. */
-export const moreNew = (q: Queue, now: string): Queue => {
+/** "Learn more new words": NEW_MORE past today's limit, or past what was really learned today when that is already more
+ *  (the limit is forgotten when the chapter range changes, and resting words let extra new ones in). */
+export const moreNew = (q: Queue, now: string, newDone = 0): Queue => {
   const day = dayKey(now)
-  return { ...q, day, extra: extraFor(q, day) + NEW_MORE }
+  return { ...q, day, extra: Math.max(extraFor(q, day), newDone - NEW_PER_DAY) + NEW_MORE }
 }
 export type { Question }

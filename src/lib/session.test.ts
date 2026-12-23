@@ -343,3 +343,16 @@ describe('queue', () => {
     expect(JSON.parse(JSON.stringify(q))).toEqual(q)
   })
 })
+
+describe('learn more new words', () => {
+  const now = '2026-12-24T12:00:00.000Z'
+  it.each([20, 30, 45])('always brings new words, also after %i learned today', (newDone) => {
+    const p = Object.fromEntries(
+      Array.from({ length: 30 }, (_, i) => [`w${i}`, newState({ id: `w${i}` } as Word, now)]),
+    )
+    // the saved limit is gone after a change of range: an empty queue
+    const q = moreNew(emptyQueue(), now, newDone)
+    expect(nextWordId(q, p, () => 0, now, { newDone }).id).not.toBe('')
+    expect(nextWordId(q, p, () => 0, now, { newDone: newDone + 10 }).id).toBe('')
+  })
+})

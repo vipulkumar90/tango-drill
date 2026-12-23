@@ -141,7 +141,7 @@ export function buildMe(
     )
   if (stage.due > 0)
     add(
-      `${stage.due} words are due. Reviewing them is what moves words towards Mastered.`,
+      `${stage.due} words are due. Reviewing is what moves words towards Mastered.`,
       'insight.due',
       {
         n: stage.due,

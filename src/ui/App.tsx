@@ -1,13 +1,4 @@
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ComponentType,
-} from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { settle } from '../lib/me'
 import { readAlone, recordAnswer } from '../lib/stats'
 import { dayKey, goalNeed } from '../lib/streak'
@@ -51,19 +42,12 @@ import { useLang, useLook, useTheme } from './prefs'
 import { Icon } from './icons'
 import './account.css'
 
-// TODO i18n: move to a sync.* key (EN/JA)
-
 export type Screen = 'drill' | 'library' | 'words' | 'me' | 'deck' | 'admin'
 /** Tabs offered per role. UI convenience only: the Worker enforces roles on every request. */
 export const navFor = (role: api.Role): Screen[] =>
   role === 'admin'
     ? ['drill', 'library', 'words', 'me', 'deck', 'admin']
     : ['drill', 'library', 'words', 'me']
-
-// Library gets `readOnly` from another agent; typed optional here so this compiles before and after it lands
-const LibraryView = Library as unknown as ComponentType<
-  React.ComponentProps<typeof Library> & { readOnly?: boolean }
->
 
 export function App() {
   const t = useT()
@@ -203,14 +187,17 @@ export function Main({
   const [scope, setScope] = useState<string[]>(loadScope)
   const [focus, setFocus] = useState<Word[] | null>(null) // weak-words drill, not saved as scope
   const stats = useStatsSync()
+  // moves on with every answer and when the app is opened again on a later day
+  const [now, setNow] = useState(() => Date.now())
+  const today = dayKey(now)
   const settled = useMemo(
-    () => settle(deck, progress, stats.blob, new Date()),
-    [deck, progress, stats.blob],
+    () => settle(deck, progress, stats.blob, now),
+    [deck, progress, stats.blob, now],
   )
   const [toasts, setToasts] = useState<Toast[]>([])
   // beasts earned by an answer; shown when the learner moves on, never over the feedback
   const [reveals, setReveals] = useState<{ ids: AchId[]; open: boolean }>({ ids: [], open: false })
-  const clearToasts = useCallback(() => setToasts([]), [])
+  const clearToasts = useCallback(() => setToasts([]), [setToasts])
   const soundOn = stats.blob.settings.sound
   const { update: updateStats, blob: statsBlob } = stats
   // freezes, stamps and achievements settled by buildMe/settle are persisted once
@@ -218,15 +205,28 @@ export function Main({
     if (settled.blob !== statsBlob) updateStats((b) => (b === statsBlob ? settled.blob : b))
   }, [settled, statsBlob, updateStats])
   const doneToday = settled.streak.doneToday
-  const [today, setToday] = useState(() => dayKey(Date.now()))
   const newDone = newToday(progress, today)
+  // an app left open overnight still shows yesterday (often "All caught up"): draw again when it comes back on a new day
+  const dayRef = useRef(today)
+  useEffect(() => {
+    const vis = () => {
+      const d = dayKey(Date.now())
+      if (document.visibilityState !== 'visible' || d === dayRef.current) return
+      dayRef.current = d
+      setNow(Date.now())
+      setEpoch((e) => e + 1)
+    }
+    document.addEventListener('visibilitychange', vis)
+    return () => document.removeEventListener('visibilitychange', vis)
+  }, [])
   const alone = useMemo(() => readAlone(deck, progress), [deck, progress])
   /** Every answer: log it, settle against the new progress, toast what this sitting earned. */
   const onAnswer = (correct: boolean, lastMs: number, after: WordState) => {
     const next = recordAnswer(statsBlob, correct, Date.now(), lastMs)
     const s = settle(deck, { ...progress, [after.id]: after }, next, new Date())
     updateStats(() => s.blob)
-    setToday(dayKey(Date.now()))
+    setNow(Date.now())
+    dayRef.current = dayKey(Date.now())
     const earned = Object.keys(s.blob.ach).filter((k) => !(k in statsBlob.ach)) as AchId[]
     const beasts = earned.filter(beastFor)
     if (beasts.length) setReveals((r) => ({ ids: [...r.ids, ...beasts], open: false }))
@@ -553,7 +553,7 @@ export function Main({
           </>
         )}
         {shown === 'library' && (
-          <LibraryView
+          <Library
             deck={deck}
             progress={progress}
             scope={scope}
@@ -567,6 +567,7 @@ export function Main({
         {shown === 'words' && <Words deck={deck} progress={progress} onReset={reset} />}
         {shown === 'me' && (
           <Me
+            key={today}
             deck={deck}
             progress={progress}
             blob={statsBlob}

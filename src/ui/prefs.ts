@@ -6,6 +6,15 @@ export type Theme = 'light' | 'dark'
 /** ink = Paper (light) and Glow (dark); plain = the normal look. */
 export type Look = 'ink' | 'plain'
 
+/** The phone's status bar follows the chosen style, not the system setting. */
+function paintBar() {
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+  if (bg)
+    document
+      .querySelectorAll('meta[name="theme-color"]')
+      .forEach((m) => m.setAttribute('content', bg))
+}
+
 function makeStore<T extends string>(
   name: 'theme' | 'lang' | 'look',
   read: (stored: string | null) => T,
@@ -42,13 +51,19 @@ const themeStore = makeStore<Theme>(
       : matchMedia('(prefers-color-scheme: dark)').matches
         ? 'dark'
         : 'light',
-  (v) => void (document.documentElement.dataset.theme = v),
+  (v) => {
+    document.documentElement.dataset.theme = v
+    paintBar()
+  },
 )
 
 const lookStore = makeStore<Look>(
   'look',
   (s) => (s === 'plain' ? 'plain' : 'ink'),
-  (v) => void (document.documentElement.dataset.look = v),
+  (v) => {
+    document.documentElement.dataset.look = v
+    paintBar()
+  },
 )
 
 export const useLook = () =>

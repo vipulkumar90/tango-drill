@@ -65,6 +65,7 @@
 }
 .tools {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: var(--s1);
 }
@@ -135,8 +136,8 @@
 .sync-warn {
   font-weight: 700;
 }
-/* Narrow header: icon / one-letter tools, no role badge */
-@media (max-width: 899px) {
+/* Narrow header: icon / one-letter tools, no role badge (up to 1199px: a tablet held sideways has no room for words) */
+@media (max-width: 1199px) {
   .tool-long {
     display: none;
   }
@@ -158,8 +159,10 @@
     flex: 0 1 auto;
     max-width: 14ch;
   }
+  /* a long name gives way (ellipsis), so the buttons stay on the screen */
   .tools {
-    flex: none;
+    flex: 1 1 auto;
+    justify-content: flex-end;
     gap: 0;
   }
   .brand {
@@ -232,9 +235,10 @@
 }
 .brand,
 .tool {
+  flex: none;
   white-space: nowrap;
 }
-@media (min-width: 640px) and (max-width: 899px) {
+@media (min-width: 640px) and (max-width: 1023px) {
   .who-name {
     display: none;
   }

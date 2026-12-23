@@ -423,7 +423,10 @@ export function Drill({
         <p>{t('drill.caughtUpNote')}</p>
         <div className="row">
           {c.freshTotal > 0 && (
-            <button className="btn primary" onClick={() => next({ queue: moreNew(queue, now()) })}>
+            <button
+              className="btn primary"
+              onClick={() => next({ queue: moreNew(queue, now(), newDone) })}
+            >
               {t('drill.moreNew', { n: Math.min(c.freshTotal, NEW_MORE) })}
             </button>
           )}

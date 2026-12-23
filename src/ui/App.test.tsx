@@ -348,3 +348,52 @@ describe('ink beasts', () => {
     expect(JSON.parse(localStorage.getItem('td-wear-u1')!)).toEqual({ beast: 'snake' })
   })
 })
+
+describe('left open overnight', () => {
+  afterEach(() => vi.useRealTimers())
+  it('"All caught up" gives way to questions when the app is opened again the next day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(2026, 11, 24, 20) })
+    const tomorrow = new Date(2026, 11, 25, 4).toISOString()
+    server(
+      { id: 'u1', name: 'Kid', role: 'user' },
+      SAMPLE_DECK,
+      Object.fromEntries(
+        SAMPLE_DECK.map((x) => [x.id, st(x, { box: 1, seen: 3, ivl: 1, dueAt: tomorrow })]),
+      ),
+    )
+    await mount(<App />)
+    const back = async () => {
+      await act(async () => void document.dispatchEvent(new Event('visibilitychange')))
+      await settle()
+    }
+    expect(el.textContent).toContain('All caught up')
+    await back()
+    expect(el.textContent).toContain('All caught up')
+    vi.setSystemTime(new Date(2026, 11, 25, 8))
+    await back()
+    expect(el.querySelectorAll('.option')).toHaveLength(4)
+  })
+})
+
+it('the status bar colour follows the chosen style', async () => {
+  const css = document.createElement('style')
+  css.textContent = ':root{--bg:#f6f7f6}[data-theme="dark"]{--bg:#070b10}'
+  const meta = document.createElement('meta')
+  meta.name = 'theme-color'
+  document.head.append(css, meta)
+  server({ id: 'u1', name: 'Kid', role: 'user' })
+  await mount(<App />)
+  const press = (text: string) =>
+    act(async () =>
+      [...el.querySelectorAll<HTMLElement>('button, label')]
+        .find((x) => x.textContent === text)!
+        .click(),
+    )
+  await press('Me')
+  await press('Glow')
+  expect(meta.content).toBe('#070b10')
+  await press('Paper')
+  expect(meta.content).toBe('#f6f7f6')
+  css.remove()
+  meta.remove()
+})

@@ -361,8 +361,7 @@ export const en = {
   'insight.tomorrow': 'Tomorrow has {n} {n|review|reviews} due. Doing 10 now makes it lighter.',
   'insight.streak': '{n} more {n|day|days} to a {m}-day streak.',
   'insight.stamp': '{n} more Known {n|word|words} earn the {path} stamp.',
-  'insight.due':
-    '{n} {n|word is|words are} due. Reviewing them is what moves words towards Mastered.',
+  'insight.due': '{n} {n|word is|words are} due. Reviewing is what moves words towards Mastered.',
   'drill.goal': "Today's goal: {a} of {b}",
   'drill.showSentence': 'Show example',
   'drill.goalDone': 'Daily goal done',

@@ -189,6 +189,7 @@ rt {
   color: var(--muted);
 }
 .tab {
+  white-space: nowrap;
   flex: 1;
   display: inline-flex;
   align-items: center;
@@ -222,12 +223,14 @@ rt {
 
 .btn {
   min-height: 44px;
-  padding: 0 var(--s4);
+  max-width: 100%;
+  padding: var(--s1) var(--s4);
   border: 1.5px solid var(--line);
   border-radius: var(--r);
   background: var(--surface);
   cursor: pointer;
   font-weight: 700;
+  overflow-wrap: break-word;
   transition:
     background 150ms var(--ease-out),
     transform 90ms var(--ease-out);
@@ -283,6 +286,7 @@ rt {
 }
 .field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a long book name must not widen the form */
   gap: var(--s2);
   margin-top: var(--s4);
   font-weight: 700;
