@@ -53,6 +53,42 @@ describe('Deck destination', () => {
     expect(localStorage.getItem('td-dest-level')).toBe('N3')
     await act(async () => root.unmount())
   })
+  it('editing checked text drops the old result, so only the corrected words can be saved', async () => {
+    const el = document.createElement('div')
+    document.body.append(el)
+    const root = createRoot(el)
+    await act(async () => root.render(<Deck deck={[]} setDeck={vi.fn()} onDone={() => {}} />))
+    const check = () =>
+      act(async () =>
+        click([...el.querySelectorAll('button')].find((b) => /check/i.test(b.textContent!))),
+      )
+    await act(async () => set(el.querySelector('textarea')!, '猫,ねこ,cat,'))
+    await check()
+    expect(el.querySelector('.save-dest')).not.toBeNull()
+    await act(async () => set(el.querySelector('textarea')!, '猫,ねこ,feline,'))
+    expect(el.querySelector('.save-dest')).toBeNull()
+    await check()
+    expect(el.querySelector('.save-dest')).not.toBeNull()
+    expect(el.textContent).toContain('feline')
+    await act(async () => root.unmount())
+  })
+  it('Library builds an edit panel only when it is opened, then keeps it', async () => {
+    const deck: Word[] = [
+      { id: 'a', kanji: '猫', reading: 'ねこ', meaning: 'cat', sentence: '', path: 'N3/B/C' },
+    ]
+    const el = document.createElement('div')
+    document.body.append(el)
+    const root = createRoot(el)
+    const p = { progress: {}, scope: [], onScope: vi.fn(), onChange: vi.fn(), onStart: vi.fn() }
+    await act(async () => root.render(<Library deck={deck} {...p} />))
+    expect(el.querySelector('.lib-edit-body')).toBeNull()
+    const toggle = () => act(async () => click(el.querySelector('summary')))
+    await toggle()
+    expect(el.querySelectorAll('.lib-edit-body')).toHaveLength(1)
+    await toggle()
+    expect(el.querySelectorAll('.lib-edit-body')).toHaveLength(1)
+    await act(async () => root.unmount())
+  })
   it('Library readOnly hides edit controls but keeps ticking and Drill these', async () => {
     const deck: Word[] = [
       { id: 'a', kanji: '猫', reading: 'ねこ', meaning: 'cat', sentence: '', path: 'N3/B/C' },

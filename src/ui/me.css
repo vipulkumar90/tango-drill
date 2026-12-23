@@ -656,19 +656,19 @@ span.kcard {
 }
 
 /* kanji seen-count modes: dots, ring, shade */
-.pips {
+.freq-pips {
   display: flex;
   justify-content: center;
   gap: 3px;
   margin-top: 6px;
 }
-.pips i {
+.freq-pips i {
   width: 6px;
   height: 6px;
   border-radius: 50%;
   background: var(--line);
 }
-.pips i.on {
+.freq-pips i.on {
   background: var(--accent);
 }
 .freq-ring {
@@ -681,7 +681,7 @@ span.kcard {
   -webkit-mask: radial-gradient(circle, transparent 4px, #000 5px);
   mask: radial-gradient(circle, transparent 4px, #000 5px);
 }
-.sheet .pips,
+.sheet .freq-pips,
 .sheet .freq-ring {
   margin: 8px 0;
   justify-content: flex-start;

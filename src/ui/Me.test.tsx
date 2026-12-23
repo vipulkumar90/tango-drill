@@ -96,6 +96,11 @@ describe('Me screen', () => {
     await click(card)
     expect(el.querySelector('[role=dialog]')).not.toBeNull()
     expect(el.querySelector('.sheet-words')!.textContent).toContain('食')
+    // Tab never leaves the open dialog
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
+    await act(async () => void el.querySelector('.sheet')!.dispatchEvent(tab))
+    expect(tab.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(el.querySelector('.sheet-x'))
     await click(el.querySelector('.sheet-x'))
     expect(el.querySelector('[role=dialog]')).toBeNull()
   })

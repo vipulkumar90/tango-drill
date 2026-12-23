@@ -123,7 +123,7 @@ function Freq({ n, mode }: { n: number; mode: FreqMode }) {
   const f = freqStep(n)
   if (mode === 'dots')
     return (
-      <span className="pips" aria-hidden="true">
+      <span className="freq-pips" aria-hidden="true">
         {FREQ_STEPS.map((m) => (
           <i key={m} className={n >= m ? 'on' : ''} />
         ))}
@@ -164,8 +164,16 @@ function KanjiSheet({
         role="dialog"
         aria-modal="true"
         aria-label={card.kanji}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => e.key === 'Escape' && onClose()}
+        onKeyDown={(e) => {
+          if (e.key === 'Escape') onClose()
+          // Close is the only control in here: Tab stays on it instead of moving to the page behind
+          if (e.key === 'Tab') {
+            e.preventDefault()
+            e.currentTarget.querySelector('button')!.focus()
+          }
+        }}
       >
         <button className="btn sheet-x" autoFocus onClick={onClose}>
           {t('me.close')}

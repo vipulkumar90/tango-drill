@@ -175,6 +175,7 @@ function NodeRow(props: {
   t: TFn
 }) {
   const { n, deck, progress, scope, toggle, onChange, readOnly, bar = 'stacked', t } = props
+  const [opened, setOpened] = useState(false) // the panel is built on first opening and then kept, with its drafts
   const covered =
     !!toggle && scope.some((s) => !s.startsWith('#') && s !== n.path && within(n.path, s))
   return (
@@ -197,8 +198,8 @@ function NodeRow(props: {
         <ProgressBar deck={deck} progress={progress} path={n.path} style={bar} t={t} />
         {!readOnly && n.total > 0 && (
           <details className="lib-edit">
-            <summary>{t('lib.edit')}</summary>
-            <EditPanel n={n} deck={deck} onChange={onChange} />
+            <summary onClick={() => setOpened(true)}>{t('lib.edit')}</summary>
+            {opened && <EditPanel n={n} deck={deck} onChange={onChange} />}
           </details>
         )}
       </div>

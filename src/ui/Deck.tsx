@@ -93,6 +93,7 @@ export function Deck({ deck, setDeck, onDone, progress, onChange }: Props) {
       setBad(false)
       setNote(t('deck.copied'))
     } catch {
+      setRes(null)
       setText(CHATGPT_PROMPT) // clipboard blocked: show it so it can be copied by hand
     }
   }
@@ -199,7 +200,10 @@ export function Deck({ deck, setDeck, onDone, progress, onChange }: Props) {
           spellCheck={false}
           value={text}
           placeholder={t('deck.placeholder')}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => {
+            setText(e.target.value)
+            setRes(null) // the checked result belongs to the old text
+          }}
         />
       </label>
       <div className="row">
